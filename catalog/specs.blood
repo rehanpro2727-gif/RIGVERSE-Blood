@@ -1,0 +1,141 @@
+namespace rigverse.app
+
+// Typed compatibility specs for the seeded catalog products, keyed by
+// product id. The catalog records carry human-readable spec summaries;
+// this table is the machine-readable twin the compatibility engine
+// (core/compat.blood) runs on. Products without an entry (for example
+// ones created through the API) are skipped by the checker, exactly
+// like unselected parts in the original engine.
+
+fn cpu(socket: rigverse.core.Socket, tdp_w: u64, cores: u64, threads: u64) -> rigverse.core.CpuSpecs {
+    rigverse.core.CpuSpecs { socket: socket, tdp_w: tdp_w, cores: cores, threads: threads }
+}
+
+fn gpu(length_mm: u64, tdp_w: u64, vram_gb: u64, recommended_psu_w: u64) -> rigverse.core.GpuSpecs {
+    rigverse.core.GpuSpecs {
+        length_mm: length_mm,
+        tdp_w: tdp_w,
+        vram_gb: vram_gb,
+        recommended_psu_w: recommended_psu_w,
+    }
+}
+
+fn motherboard(
+    socket: rigverse.core.Socket,
+    form_factor: rigverse.core.FormFactor,
+    ddr4: bool,
+    ddr5: bool,
+    max_ram_gb: u64,
+) -> rigverse.core.MotherboardSpecs {
+    rigverse.core.MotherboardSpecs {
+        socket: socket,
+        form_factor: form_factor,
+        supports_ddr3: false,
+        supports_ddr4: ddr4,
+        supports_ddr5: ddr5,
+        max_ram_gb: max_ram_gb,
+        m2_length_a: 2280,
+        m2_length_b: 2280,
+    }
+}
+
+fn ram(gen: rigverse.core.RamGen, per_stick_gb: u64, sticks: u64, speed_mts: u64) -> rigverse.core.RamSpecs {
+    rigverse.core.RamSpecs {
+        gen: gen,
+        capacity_per_stick_gb: per_stick_gb,
+        sticks: sticks,
+        speed_mts: speed_mts,
+    }
+}
+
+fn storage(capacity_gb: u64) -> rigverse.core.StorageSpecs {
+    rigverse.core.StorageSpecs { form: rigverse.core.StorageForm.M2, length: 2280, capacity_gb: capacity_gb }
+}
+
+fn pc_case(
+    atx: bool,
+    micro_atx: bool,
+    mini_itx: bool,
+    e_atx: bool,
+    max_gpu_mm: u64,
+    max_cooler_mm: u64,
+) -> rigverse.core.CaseSpecs {
+    rigverse.core.CaseSpecs {
+        supports_atx: atx,
+        supports_micro_atx: micro_atx,
+        supports_mini_itx: mini_itx,
+        supports_e_atx: e_atx,
+        max_gpu_length_mm: max_gpu_mm,
+        max_cooler_height_mm: max_cooler_mm,
+    }
+}
+
+fn cooling(kind: rigverse.core.CoolerKind, tdp_capacity_w: u64, height_mm: u64) -> rigverse.core.CoolingSpecs {
+    rigverse.core.CoolingSpecs {
+        kind: kind,
+        tdp_capacity_w: tdp_capacity_w,
+        height_mm: height_mm,
+        socket_mask: rigverse.core.socket_bit(rigverse.core.Socket.Am5)
+            | rigverse.core.socket_bit(rigverse.core.Socket.Am4)
+            | rigverse.core.socket_bit(rigverse.core.Socket.Lga1700)
+            | rigverse.core.socket_bit(rigverse.core.Socket.Lga1200),
+    }
+}
+
+// Assemble core BuildSpecs from selected catalog components.
+pub fn build_specs_for(components: Vec<BuildComponent>) -> rigverse.core.BuildSpecs {
+    let build = rigverse.core.empty_build()
+    for component in components {
+        match component.product_id {
+            "amd-ryzen-5-7600" => build.cpu = .Some(cpu(rigverse.core.Socket.Am5, 65, 6, 12)),
+            "amd-ryzen-7-7800x3d" => build.cpu = .Some(cpu(rigverse.core.Socket.Am5, 120, 8, 16)),
+            "intel-core-i5-12400f" => build.cpu = .Some(cpu(rigverse.core.Socket.Lga1700, 65, 6, 12)),
+            "nvidia-rtx-4060-8gb" => build.gpu = .Some(gpu(240, 115, 8, 550)),
+            "amd-rx-7700-xt-12gb" => build.gpu = .Some(gpu(267, 245, 12, 700)),
+            "nvidia-rtx-4070-super-12gb" => build.gpu = .Some(gpu(267, 220, 12, 650)),
+            "msi-b650m-gaming-plus-wifi" => build.motherboard = .Some(
+                motherboard(rigverse.core.Socket.Am5, rigverse.core.FormFactor.MicroAtx, false, true, 128),
+            ),
+            "gigabyte-b760m-ds3h" => build.motherboard = .Some(
+                motherboard(rigverse.core.Socket.Lga1700, rigverse.core.FormFactor.MicroAtx, true, false, 128),
+            ),
+            "asus-rog-strix-x670e-a" => build.motherboard = .Some(
+                motherboard(rigverse.core.Socket.Am5, rigverse.core.FormFactor.Atx, false, true, 192),
+            ),
+            "corsair-vengeance-16gb-ddr5-6000" => build.ram = .Some(ram(rigverse.core.RamGen.Ddr5, 16, 1, 6000)),
+            "gskill-trident-z5-32gb-ddr5-6000" => build.ram = .Some(ram(rigverse.core.RamGen.Ddr5, 16, 2, 6000)),
+            "crucial-16gb-ddr4-3200" => build.ram = .Some(ram(rigverse.core.RamGen.Ddr4, 16, 1, 3200)),
+            "wd-black-sn770-1tb" => build.storage = .Some(storage(1000)),
+            "samsung-990-pro-2tb" => build.storage = .Some(storage(2000)),
+            "crucial-p3-500gb" => build.storage = .Some(storage(500)),
+            "nzxt-h5-flow" => build.pc_case = .Some(pc_case(true, true, true, false, 365, 165)),
+            "deepcool-ch370" => build.pc_case = .Some(pc_case(false, true, true, false, 320, 165)),
+            "lian-li-o11-dynamic-evo" => build.pc_case = .Some(pc_case(true, true, true, true, 420, 167)),
+            "corsair-rm650e" => build.psu = .Some(rigverse.core.PsuSpecs { wattage: 650 }),
+            "msi-mag-a750gl" => build.psu = .Some(rigverse.core.PsuSpecs { wattage: 750 }),
+            "deepcool-pk550d" => build.psu = .Some(rigverse.core.PsuSpecs { wattage: 550 }),
+            "deepcool-ak400" => build.cooling = .Some(cooling(rigverse.core.CoolerKind.Air, 220, 155)),
+            "arctic-liquid-freezer-iii-240" => build.cooling = .Some(cooling(rigverse.core.CoolerKind.Aio, 300, 0)),
+            "thermalright-peerless-assassin-120" => build.cooling = .Some(cooling(rigverse.core.CoolerKind.Air, 265, 155)),
+            _ => {}
+        }
+    }
+    build
+}
+
+test "catalog specs feed compatibility engine" {
+    let good = build_specs_for([
+        BuildComponent { product_id: "amd-ryzen-5-7600", category: "CPU", locked: false, hidden: false },
+        BuildComponent { product_id: "msi-b650m-gaming-plus-wifi", category: "MOTHERBOARD", locked: false, hidden: false },
+        BuildComponent { product_id: "corsair-vengeance-16gb-ddr5-6000", category: "RAM", locked: false, hidden: false },
+    ])
+    assert rigverse.core.run_compatibility(good).is_empty()
+
+    let bad = build_specs_for([
+        BuildComponent { product_id: "amd-ryzen-5-7600", category: "CPU", locked: false, hidden: false },
+        BuildComponent { product_id: "gigabyte-b760m-ds3h", category: "MOTHERBOARD", locked: false, hidden: false },
+    ])
+    let issues = rigverse.core.run_compatibility(bad)
+    assert issues.len() == 1
+    assert issues[0].rule_id == "cpu-mb-socket"
+}

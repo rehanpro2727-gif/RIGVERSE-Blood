@@ -12,12 +12,13 @@ TypeScript repository is untouched; all rewrite work lands here.
 
 ## Status
 
-Three slices landed, all covered by Blood tests:
+Four slices landed, all covered by Blood tests:
 
 1. **Core logic** — compatibility, pricing, totals.
 2. **Catalog + API** — seeded catalog and a Blood HTTP API mirroring the
    original Express routes.
 3. **Persistence** — SQLite file storage; data survives restarts.
+4. **Frontend** — Forge / Studio / Showcase served by Blood at `/`.
 
 | Blood file | Ported from (original RIGVERSE) | What it does |
 | --- | --- | --- |
@@ -29,6 +30,8 @@ Three slices landed, all covered by Blood tests:
 | `api/router.blood` | `apps/api/src/controllers/*`, `apps/api/src/routes/*` | Pure request router: every original route, validation, `{success, data, meta}` envelope |
 | `catalog/persistence.blood` | `apps/api/prisma/schema.prisma`, Prisma client | SQLite tables, load/seed on startup, write-through save after mutations |
 | `api/server.blood` | `apps/api/src/app.ts`, `apps/api/src/index.ts` | Blood `http` package adapter, CORS, `$PORT` (default 4000), `$RIGVERSE_DB` (default `rigverse.db`) |
+| `catalog/specs.blood` | `apps/web/src/lib/catalog.ts` (specs) | Typed compatibility specs for seeded products |
+| `web/app.blood` | `apps/web/src/components/pc-forge/*` | Forge / Studio / Showcase page (HTML/CSS/JS rendered by Blood) |
 | `main.blood` | — | Demo entry point running the core end to end |
 
 Seed prices are curated estimates for development, not live prices.
@@ -37,8 +40,10 @@ Do not present them to users as live-checked.
 ### API routes
 
 ```text
+GET    /                      (frontend)
 GET    /health
 GET    /api/v1/catalog?category=CPU&search=ryzen
+POST   /api/v1/compat          (compatibility check for selected parts)
 GET    /api/v1/products?category=CPU&search=ryzen&page=1&limit=24
 POST   /api/v1/products
 GET    /api/v1/products/{id}
@@ -113,6 +118,7 @@ blood run rigverse.app.main
 # Rigverse API listening on port 4000
 curl http://127.0.0.1:4000/health
 curl "http://127.0.0.1:4000/api/v1/catalog?category=CPU"
+# or open http://127.0.0.1:4000/ in a browser for the frontend
 ```
 
 `PORT=8080 blood run rigverse.app.main` changes the port. The server
@@ -128,6 +134,6 @@ elsewhere. Delete the file to reseed from scratch.
 2. **Catalog + API** — Blood HTTP service for products, sellers, prices,
    builds, sessions. ✅
 3. **Persistence** — SQLite storage replacing Prisma/Postgres. ✅
-4. **Frontend** — Forge / Studio / Showcase panels served by Blood
+4. **Frontend** — Forge / Studio / Showcase panels served by Blood. ✅
 5. **3D view** — interactive PC canvas (hardest part; likely a small
    JS/Three.js island first, pure Blood/WASM later)

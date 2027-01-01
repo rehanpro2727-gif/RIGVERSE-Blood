@@ -16,6 +16,29 @@ namespace rigverse.app
 pub struct ApiResponse {
     pub status: u64,
     pub body: str,
+    pub content_type: str = "application/json",
+}
+
+@derive(std.Json, Eq, Show)
+pub struct CompatRequest {
+    pub components: Vec<BuildComponent> = [],
+}
+
+@derive(std.Json, Eq, Show)
+pub struct CompatIssue {
+    pub rule_id: str,
+    pub status: str,
+    pub message: str,
+    pub suggestion: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct CompatReport {
+    pub overall: str,
+    pub score: u64,
+    pub total_tdp_w: u64,
+    pub recommended_psu_w: u64,
+    pub issues: Vec<CompatIssue>,
 }
 
 @derive(std.Json, Eq, Show)
@@ -735,6 +758,39 @@ fn list_catalog(store: Store, query: str, now_ms: u64) -> ApiResponse {
 //   GET|PUT|DELETE    /api/v1/builds/{id}
 //   GET|POST          /api/v1/sessions
 //   GET|PUT|DELETE    /api/v1/sessions/{id}
+fn check_compat(body: str) -> ApiResponse {
+    let request = std.json.decode<CompatRequest>(body) ?? CompatRequest {}
+    let specs = build_specs_for(request.components)
+    let results = rigverse.core.run_compatibility(specs)
+    let issues: Vec<CompatIssue> = []
+    for result in results {
+        issues.push(CompatIssue {
+            rule_id: result.rule_id.clone(),
+            status: match result.status {
+                rigverse.core.CompatStatus.Error => "ERROR",
+                rigverse.core.CompatStatus.Warning => "WARNING",
+                rigverse.core.CompatStatus.Info => "INFO",
+                rigverse.core.CompatStatus.Ok => "OK",
+            },
+            message: result.message.clone(),
+            suggestion: result.suggestion.clone(),
+        })
+    }
+    let tdp = rigverse.core.total_tdp_w(specs)
+    let report = CompatReport {
+        overall: match rigverse.core.overall_status(results) {
+            rigverse.core.Overall.Pass => "PASS",
+            rigverse.core.Overall.Warn => "WARN",
+            rigverse.core.Overall.Fail => "FAIL",
+        },
+        score: rigverse.core.compatibility_score(results),
+        total_tdp_w: tdp,
+        recommended_psu_w: rigverse.core.required_psu_wattage(tdp),
+        issues: issues,
+    }
+    ok_json(std.json.encode(report))
+}
+
 pub fn handle_request(
     mut store: Store,
     method: str,
@@ -747,7 +803,14 @@ pub fn handle_request(
     let segments = path_segments(path)
     let user_id = user_id_from_auth(authorization)
 
-    if method == "GET" && (segments.is_empty() || segment(segments, 0) == "health") {
+    if method == "GET" && segments.is_empty() {
+        return ApiResponse {
+            status: 200,
+            body: render_app(),
+            content_type: "text/html; charset=utf-8",
+        }
+    }
+    if method == "GET" && segment(segments, 0) == "health" {
         return ApiResponse {
             status: 200,
             body: "{\"status\":\"ok\",\"service\":\"rigverse-api\",\"time_ms\":${now_ms}}",
@@ -763,6 +826,9 @@ pub fn handle_request(
 
     if resource == "catalog" && method == "GET" && id.is_empty() {
         return list_catalog(store, query, now_ms)
+    }
+    if resource == "compat" && method == "POST" && id.is_empty() {
+        return check_compat(body)
     }
 
     if resource == "products" {
@@ -936,4 +1002,25 @@ test "api sellers sessions and unknown route" {
     let unknown = handle_request(mut store, "GET", "/api/v1/nope", "", "", "", 100000000)
     assert unknown.status == 404
     assert unknown.body.contains("Route not found")
+}
+
+test "api root serves frontend and compat checks builds" {
+    let store = seed_store(100000000)
+    let root = handle_request(mut store, "GET", "/", "", "", "", 100000000)
+    assert root.status == 200
+    assert root.content_type.contains("text/html")
+    assert root.body.contains("PC Forge")
+
+    let bad = handle_request(
+        mut store,
+        "POST",
+        "/api/v1/compat",
+        "",
+        "{\"components\":[{\"product_id\":\"amd-ryzen-5-7600\",\"category\":\"CPU\",\"locked\":false,\"hidden\":false},{\"product_id\":\"gigabyte-b760m-ds3h\",\"category\":\"MOTHERBOARD\",\"locked\":false,\"hidden\":false}]}",
+        "",
+        100000000,
+    )
+    assert bad.status == 200
+    assert bad.body.contains("\"overall\":\"FAIL\"")
+    assert bad.body.contains("cpu-mb-socket")
 }

@@ -1,0 +1,448 @@
+namespace rigverse.app
+
+// Blood-served frontend: Forge / Studio / Showcase in one page.
+//
+// The page shell, styles and client script are rendered by Blood at
+// GET /. Interactivity is a small vanilla-JS island talking to the
+// JSON API in api/router.blood (catalog, compat, builds) — the same
+// split the rewrite plan chose: Blood owns the server, JS only where
+// the browser needs it. No build step, no framework, no CDN.
+//
+// Design: dark, flat, hairline borders, one amber accent. Seed prices
+// are estimates and the page says so.
+
+pub fn render_app() -> str {
+    """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RIGVERSE — PC Forge</title>
+<style>
+  :root {
+    --bg: #0b0e13; --panel: #12161d; --panel2: #171c25; --line: #232a35;
+    --text: #e8ecf1; --muted: #8b95a5; --accent: #f5b544; --accent-ink: #1a1405;
+    --ok: #4ade80; --warn: #fbbf24; --bad: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 15px; }
+  header { display: flex; align-items: center; gap: 28px; padding: 16px 28px;
+    border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  .brand { font-size: 20px; font-weight: 800; letter-spacing: 4px; }
+  .brand span { color: var(--accent); }
+  nav { display: flex; gap: 6px; }
+  nav button { background: none; border: 1px solid transparent; color: var(--muted);
+    padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    letter-spacing: 2px; text-transform: uppercase; font-weight: 600; }
+  nav button.active { color: var(--text); border-color: var(--line); background: var(--panel); }
+  .head-total { margin-left: auto; text-align: right; }
+  .head-total .label { font-size: 11px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
+  .head-total .value { font-size: 20px; font-weight: 700; color: var(--accent); }
+  main { max-width: 1280px; margin: 0 auto; padding: 24px 28px 64px; }
+  h1 { font-size: 26px; letter-spacing: 3px; margin: 8px 0 4px; text-transform: uppercase; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  .forge { display: grid; grid-template-columns: 190px 1fr 320px; gap: 20px; align-items: start; }
+  .rail, .summary, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .rail { padding: 10px; position: sticky; top: 92px; }
+  .rail button { display: flex; justify-content: space-between; align-items: center; width: 100%;
+    background: none; border: none; color: var(--muted); padding: 10px 12px; border-radius: 8px;
+    cursor: pointer; font-size: 14px; text-align: left; }
+  .rail button.active { background: var(--panel2); color: var(--text); }
+  .rail .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+  .rail .dot.on { background: var(--ok); }
+  .search { width: 100%; padding: 11px 14px; margin-bottom: 16px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; color: var(--text); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .card { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+  .card.selected { border-color: var(--accent); }
+  .card .brand-line { font-size: 11px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
+  .card h3 { margin: 0; font-size: 16px; line-height: 1.35; }
+  .card .specs { color: var(--muted); font-size: 13px; }
+  .card .price-row { margin-top: auto; padding-top: 10px; display: flex; align-items: baseline; gap: 8px; }
+  .card .price { font-size: 19px; font-weight: 700; }
+  .card .mrp { color: var(--muted); text-decoration: line-through; font-size: 13px; }
+  .card .seller { font-size: 12px; color: var(--muted); }
+  .card .seller b { color: var(--ok); font-weight: 600; }
+  .pick { margin-top: 10px; padding: 9px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
+  .pick.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .summary { padding: 18px; position: sticky; top: 92px; }
+  .summary h2 { margin: 0 0 14px; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+  .line { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .line .cat { color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: 1px; padding-top: 2px; }
+  .line .name { flex: 1; }
+  .line .amt { font-weight: 600; white-space: nowrap; }
+  .line button { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 2px; }
+  .totals { margin-top: 14px; font-size: 14px; }
+  .totals .row { display: flex; justify-content: space-between; padding: 3px 0; color: var(--muted); }
+  .totals .row.grand { color: var(--text); font-size: 19px; font-weight: 800; padding-top: 8px; }
+  .totals .save { color: var(--ok); }
+  .budget { margin-top: 14px; }
+  .budget label { font-size: 11px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
+  .budget input { width: 110px; float: right; background: var(--panel2); border: 1px solid var(--line);
+    color: var(--text); border-radius: 6px; padding: 4px 8px; text-align: right; }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; margin-top: 10px; overflow: hidden; clear: both; }
+  .bar div { height: 100%; background: var(--accent); }
+  .bar div.over { background: var(--bad); }
+  .compat { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .compat .verdict { font-weight: 800; letter-spacing: 1px; }
+  .compat .verdict.PASS { color: var(--ok); } .compat .verdict.WARN { color: var(--warn); } .compat .verdict.FAIL { color: var(--bad); }
+  .compat .meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .issue { font-size: 13px; margin-top: 10px; padding: 10px; background: var(--panel2); border-radius: 8px; }
+  .issue b { color: var(--bad); } .issue.warn b { color: var(--warn); }
+  .issue .fix { color: var(--muted); margin-top: 3px; }
+  .cta { width: 100%; margin-top: 18px; padding: 12px; border: none; border-radius: 9px;
+    background: var(--accent); color: var(--accent-ink); font-weight: 800; letter-spacing: 1px; cursor: pointer; }
+  .cta:disabled { opacity: .45; cursor: default; }
+  .ghost { width: 100%; margin-top: 8px; padding: 11px; border-radius: 9px; border: 1px solid var(--line);
+    background: none; color: var(--text); cursor: pointer; font-weight: 600; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .panel h2 { margin: 0 0 14px; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; letter-spacing: 1px; text-transform: uppercase; }
+  .field input, .field select { width: 100%; padding: 10px 12px; background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
+  .build-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; background: var(--panel2); }
+  .build-card h3 { margin: 0 0 4px; font-size: 15px; }
+  .build-card .meta { color: var(--muted); font-size: 13px; }
+  .build-card .actions { margin-top: 10px; display: flex; gap: 8px; }
+  .build-card .actions button { padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); cursor: pointer; font-weight: 600; }
+  .empty { color: var(--muted); padding: 18px 0; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 26px; }
+  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--panel2);
+    border: 1px solid var(--line); color: var(--text); padding: 11px 20px; border-radius: 10px; display: none; z-index: 9; }
+  @media (max-width: 980px) {
+    .forge { grid-template-columns: 1fr; } .cols { grid-template-columns: 1fr; }
+    .rail { position: static; display: flex; flex-wrap: wrap; } .rail button { width: auto; }
+    .summary { position: static; } header { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">RIG<span>VERSE</span></div>
+  <nav id="stages">
+    <button data-stage="forge" class="active">Forge</button>
+    <button data-stage="studio">Studio</button>
+    <button data-stage="showcase">Showcase</button>
+  </nav>
+  <div class="head-total">
+    <div class="label">Build total</div>
+    <div class="value" id="head-total">₹0</div>
+  </div>
+</header>
+<main>
+  <section id="view-forge">
+    <h1>PC Forge</h1>
+    <p class="sub">Pick one part per category. Compatibility and totals update live from the Blood core.</p>
+    <div class="forge">
+      <div class="rail" id="rail"></div>
+      <div>
+        <input class="search" id="search" type="search" placeholder="Search parts...">
+        <div class="grid" id="grid"></div>
+      </div>
+      <aside class="summary" id="summary"></aside>
+    </div>
+  </section>
+  <section id="view-studio" hidden>
+    <h1>Studio</h1>
+    <p class="sub">Save this build to your library, or load one back into the Forge.</p>
+    <div class="cols">
+      <div class="panel">
+        <h2>Save current build</h2>
+        <div id="studio-current"></div>
+        <div class="field"><label>Title</label><input id="save-title" placeholder="My rig"></div>
+        <div class="field"><label>Visibility</label>
+          <select id="save-visibility">
+            <option value="PRIVATE">Private</option>
+            <option value="SHARED">Shared</option>
+            <option value="PUBLIC" selected>Public</option>
+          </select>
+        </div>
+        <div class="field"><label>Your name (build owner)</label><input id="owner"></div>
+        <button class="cta" id="save-btn">Save build</button>
+      </div>
+      <div class="panel">
+        <h2>Your saved builds</h2>
+        <div id="saved-list"><div class="empty">Loading...</div></div>
+      </div>
+    </div>
+  </section>
+  <section id="view-showcase" hidden>
+    <h1>Showcase</h1>
+    <p class="sub">Your current build card, plus public builds from the community library.</p>
+    <div class="cols">
+      <div class="panel">
+        <h2>Current build</h2>
+        <div id="showcase-current"></div>
+        <button class="ghost" id="copy-btn">Copy build summary</button>
+      </div>
+      <div class="panel">
+        <h2>Public builds</h2>
+        <div id="public-list"><div class="empty">Loading...</div></div>
+      </div>
+    </div>
+  </section>
+  <p class="note">Prices shown are curated estimates for development, not live-checked store prices. Best price is the lowest landed cost (price + shipping) across sellers.</p>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+var CATEGORIES = ["CPU","GPU","MOTHERBOARD","RAM","STORAGE","CASE","PSU","COOLING"];
+var LABELS = { CPU:"CPU", GPU:"GPU", MOTHERBOARD:"Motherboard", RAM:"RAM", STORAGE:"Storage", CASE:"Case", PSU:"PSU", COOLING:"Cooling" };
+var catalog = [];
+var selected = {};
+var category = "CPU";
+var budget = 150000;
+var compat = null;
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function inr(n) { return "₹" + Number(n || 0).toLocaleString("en-IN"); }
+function toast(msg) {
+  var t = document.getElementById("toast");
+  t.textContent = msg; t.style.display = "block";
+  setTimeout(function() { t.style.display = "none"; }, 2600);
+}
+function owner() {
+  var v = document.getElementById("owner").value.trim();
+  return v || "guest";
+}
+function totals() {
+  var total = 0, mrp = 0, count = 0;
+  CATEGORIES.forEach(function(c) {
+    var p = selected[c];
+    if (p) { total += p.price; mrp += (p.mrp || p.price); count += 1; }
+  });
+  return { total: total, mrp: mrp, savings: Math.max(0, mrp - total), count: count };
+}
+function components() {
+  return CATEGORIES.filter(function(c) { return selected[c]; }).map(function(c) {
+    return { product_id: selected[c].id, category: c, locked: false, hidden: false };
+  });
+}
+
+function renderRail() {
+  document.getElementById("rail").innerHTML = CATEGORIES.map(function(c) {
+    return '<button data-cat="' + c + '" class="' + (c === category ? "active" : "") + '">'
+      + esc(LABELS[c]) + '<span class="dot' + (selected[c] ? " on" : "") + '"></span></button>';
+  }).join("");
+  Array.prototype.forEach.call(document.querySelectorAll("#rail button"), function(b) {
+    b.onclick = function() { category = b.getAttribute("data-cat"); renderRail(); renderGrid(); };
+  });
+}
+function renderGrid() {
+  var q = document.getElementById("search").value.trim().toLowerCase();
+  var items = catalog.filter(function(p) {
+    return p.category === category && (!q || (p.name + " " + p.brand + " " + p.specs).toLowerCase().indexOf(q) >= 0);
+  });
+  document.getElementById("grid").innerHTML = items.length ? items.map(function(p) {
+    var on = selected[category] && selected[category].id === p.id;
+    return '<div class="card' + (on ? " selected" : "") + '">'
+      + '<div class="brand-line">' + esc(p.brand) + " · " + esc(LABELS[p.category] || p.category) + '</div>'
+      + "<h3>" + esc(p.name) + "</h3>"
+      + '<div class="specs">' + esc(p.specs) + "</div>"
+      + '<div class="price-row"><span class="price">' + inr(p.price) + "</span>"
+      + (p.mrp > p.price ? '<span class="mrp">' + inr(p.mrp) + "</span>" : "") + "</div>"
+      + '<div class="seller">Best at <b>' + esc(p.best_seller_name || "—") + "</b> · " + esc(String(p.freshness || "").toLowerCase()) + "</div>"
+      + '<button class="pick' + (on ? " on" : "") + '" data-id="' + esc(p.id) + '">' + (on ? "Selected" : "Add to build") + "</button>"
+      + "</div>";
+  }).join("") : '<div class="empty">No parts match.</div>';
+  Array.prototype.forEach.call(document.querySelectorAll("#grid .pick"), function(b) {
+    b.onclick = function() {
+      var p = catalog.filter(function(x) { return x.id === b.getAttribute("data-id"); })[0];
+      if (selected[category] && selected[category].id === p.id) { delete selected[category]; }
+      else { selected[category] = p; }
+      refresh();
+    };
+  });
+}
+function summaryLines() {
+  return CATEGORIES.map(function(c) {
+    var p = selected[c];
+    if (!p) return '<div class="line"><span class="cat">' + esc(LABELS[c]) + '</span><span class="name" style="color:var(--muted)">Not selected</span></div>';
+    return '<div class="line"><span class="cat">' + esc(LABELS[c]) + '</span><span class="name">' + esc(p.name)
+      + '</span><span class="amt">' + inr(p.price) + '</span><button data-remove="' + c + '" title="Remove">×</button></div>';
+  }).join("");
+}
+function renderSummary() {
+  var t = totals();
+  document.getElementById("head-total").textContent = inr(t.total);
+  var pct = budget > 0 ? Math.min(100, Math.round(t.total * 100 / budget)) : 0;
+  var compatHtml = "";
+  if (compat) {
+    compatHtml = '<div class="compat"><span class="verdict ' + compat.overall + '">' + compat.overall + "</span>"
+      + '<span class="meta"> · score ' + compat.score + "/100</span>"
+      + '<div class="meta">System draw ~' + compat.total_tdp_w + "W · recommended PSU " + compat.recommended_psu_w + "W</div>"
+      + compat.issues.map(function(i) {
+          return '<div class="issue' + (i.status === "WARNING" ? " warn" : "") + '"><b>' + esc(i.status) + "</b> " + esc(i.message)
+            + (i.suggestion ? '<div class="fix">' + esc(i.suggestion) + "</div>" : "") + "</div>";
+        }).join("") + "</div>";
+  }
+  document.getElementById("summary").innerHTML =
+    "<h2>Your build · " + t.count + "/8 parts</h2>" + summaryLines()
+    + '<div class="totals"><div class="row"><span>MRP total</span><span>' + inr(t.mrp) + "</span></div>"
+    + '<div class="row save"><span>You save</span><span>' + inr(t.savings) + "</span></div>"
+    + '<div class="row grand"><span>Total</span><span>' + inr(t.total) + "</span></div></div>"
+    + '<div class="budget"><label>Budget (₹)</label><input id="budget" type="number" min="0" step="5000" value="' + budget + '">'
+    + '<div class="bar"><div class="' + (t.total > budget ? "over" : "") + '" style="width:' + pct + '%"></div></div>'
+    + '<div class="meta" style="color:var(--muted);font-size:12px;margin-top:6px">'
+    + (t.total > budget ? inr(t.total - budget) + " over budget" : inr(budget - t.total) + " left of " + inr(budget)) + "</div></div>"
+    + compatHtml
+    + '<button class="cta" id="to-studio"' + (t.count === 0 ? " disabled" : "") + ">Continue to Studio</button>";
+  Array.prototype.forEach.call(document.querySelectorAll("[data-remove]"), function(b) {
+    b.onclick = function() { delete selected[b.getAttribute("data-remove")]; refresh(); };
+  });
+  document.getElementById("budget").onchange = function(e) {
+    budget = Math.max(0, parseInt(e.target.value, 10) || 0); renderSummary();
+  };
+  var go = document.getElementById("to-studio");
+  if (go) go.onclick = function() { setStage("studio"); };
+  renderStudioCurrent(); renderShowcaseCurrent();
+}
+function checkCompat() {
+  fetch("/api/v1/compat", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ components: components() })
+  }).then(function(r) { return r.json(); }).then(function(j) {
+    compat = j.data; renderSummary();
+  }).catch(function() { compat = null; });
+}
+function refresh() { renderRail(); renderGrid(); renderSummary(); checkCompat(); }
+
+function buildCard(b, actions) {
+  var names = (b.components || []).map(function(c) {
+    var p = catalog.filter(function(x) { return x.id === c.product_id; })[0];
+    return p ? p.name : c.product_id;
+  });
+  var total = (b.components || []).reduce(function(sum, c) {
+    var p = catalog.filter(function(x) { return x.id === c.product_id; })[0];
+    return sum + (p ? p.price : 0);
+  }, 0);
+  return '<div class="build-card"><h3>' + esc(b.title) + '</h3>'
+    + '<div class="meta">' + esc(b.visibility) + " · " + (b.components || []).length + " parts · " + inr(total) + "</div>"
+    + '<div class="meta">' + esc(names.join(" · ")) + "</div>"
+    + (actions ? '<div class="actions"><button data-load="' + esc(b.id) + '">Load</button>'
+      + '<button data-del="' + esc(b.id) + '">Delete</button></div>' : "")
+    + "</div>";
+}
+function renderStudioCurrent() {
+  var t = totals();
+  document.getElementById("studio-current").innerHTML = t.count
+    ? summaryLines() + '<div class="totals"><div class="row grand"><span>Total</span><span>' + inr(t.total) + "</span></div></div>"
+    : '<div class="empty">Nothing selected yet — pick parts in the Forge first.</div>';
+}
+function renderShowcaseCurrent() {
+  var t = totals();
+  document.getElementById("showcase-current").innerHTML = t.count
+    ? summaryLines() + '<div class="totals"><div class="row grand"><span>Total</span><span>' + inr(t.total) + "</span></div>"
+      + (compat ? '<div class="row"><span>Compatibility</span><span>' + compat.overall + " · " + compat.score + "/100</span></div>" : "")
+      + "</div>"
+    : '<div class="empty">Nothing selected yet — pick parts in the Forge first.</div>';
+}
+function loadSaved() {
+  fetch("/api/v1/builds?limit=50", { headers: { "authorization": "Bearer " + owner() } })
+    .then(function(r) { return r.json(); }).then(function(j) {
+      var list = j.data || [];
+      document.getElementById("saved-list").innerHTML = list.length
+        ? list.map(function(b) { return buildCard(b, true); }).join("")
+        : '<div class="empty">No saved builds for "' + esc(owner()) + '" yet.</div>';
+      wireBuildActions(list);
+    });
+}
+function loadPublic() {
+  fetch("/api/v1/builds?limit=50").then(function(r) { return r.json(); }).then(function(j) {
+    var list = j.data || [];
+    document.getElementById("public-list").innerHTML = list.length
+      ? list.map(function(b) { return buildCard(b, false); }).join("")
+      : '<div class="empty">No public builds yet. Save one from the Studio.</div>';
+  });
+}
+function wireBuildActions(list) {
+  Array.prototype.forEach.call(document.querySelectorAll("[data-load]"), function(btn) {
+    btn.onclick = function() {
+      var b = list.filter(function(x) { return x.id === btn.getAttribute("data-load"); })[0];
+      selected = {};
+      (b.components || []).forEach(function(c) {
+        var p = catalog.filter(function(x) { return x.id === c.product_id; })[0];
+        if (p) selected[c.category] = p;
+      });
+      setStage("forge"); refresh(); toast("Loaded " + b.title);
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-del]"), function(btn) {
+    btn.onclick = function() {
+      fetch("/api/v1/builds/" + btn.getAttribute("data-del"), { method: "DELETE" })
+        .then(function() { toast("Build deleted"); loadSaved(); loadPublic(); });
+    };
+  });
+}
+function setStage(stage) {
+  Array.prototype.forEach.call(document.querySelectorAll("#stages button"), function(b) {
+    b.classList.toggle("active", b.getAttribute("data-stage") === stage);
+  });
+  ["forge","studio","showcase"].forEach(function(s) {
+    document.getElementById("view-" + s).hidden = s !== stage;
+  });
+  if (stage === "studio") loadSaved();
+  if (stage === "showcase") loadPublic();
+}
+
+document.getElementById("owner").value = localStorage.getItem("rigverse_owner") || "guest";
+document.getElementById("owner").onchange = function(e) {
+  localStorage.setItem("rigverse_owner", e.target.value.trim() || "guest"); loadSaved();
+};
+Array.prototype.forEach.call(document.querySelectorAll("#stages button"), function(b) {
+  b.onclick = function() { setStage(b.getAttribute("data-stage")); };
+});
+document.getElementById("search").oninput = renderGrid;
+document.getElementById("save-btn").onclick = function() {
+  if (!components().length) { toast("Pick at least one part first"); return; }
+  fetch("/api/v1/builds", {
+    method: "POST",
+    headers: { "content-type": "application/json", "authorization": "Bearer " + owner() },
+    body: JSON.stringify({
+      title: document.getElementById("save-title").value.trim() || "My rig",
+      stage: "STUDIO",
+      visibility: document.getElementById("save-visibility").value,
+      components: components()
+    })
+  }).then(function(r) { return r.json(); }).then(function(j) {
+    if (j.success) { toast("Saved " + j.data.title); loadSaved(); }
+    else { toast(j.error || "Save failed"); }
+  });
+};
+document.getElementById("copy-btn").onclick = function() {
+  var t = totals();
+  var lines = CATEGORIES.filter(function(c) { return selected[c]; }).map(function(c) {
+    return LABELS[c] + ": " + selected[c].name + " — " + inr(selected[c].price) + " @ " + (selected[c].best_seller_name || "");
+  });
+  lines.push("Total: " + inr(t.total) + " (MRP " + inr(t.mrp) + ")");
+  navigator.clipboard.writeText(["RIGVERSE build"].concat(lines).join(String.fromCharCode(10))).then(function() { toast("Summary copied"); });
+};
+
+fetch("/api/v1/catalog").then(function(r) { return r.json(); }).then(function(j) {
+  catalog = j.data || [];
+  refresh();
+}).catch(function() {
+  document.getElementById("grid").innerHTML = '<div class="empty">Could not load the catalog API.</div>';
+});
+</script>
+</body>
+</html>
+"""
+}
+
+test "frontend renders forge studio showcase" {
+    let html = render_app()
+    assert html.contains("RIGVERSE")
+    assert html.contains("PC Forge")
+    assert html.contains("Studio")
+    assert html.contains("Showcase")
+    assert html.contains("/api/v1/catalog")
+    assert html.contains("/api/v1/compat")
+}

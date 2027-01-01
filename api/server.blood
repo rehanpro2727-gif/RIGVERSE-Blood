@@ -65,6 +65,7 @@ layer App.Rigverse: http.App needs { std.sys.Clock, sql.Db } fails { sql.Error }
         b.add(.Get, "/api/v1/sessions/{id}", 25)?
         b.add(.Put, "/api/v1/sessions/{id}", 26)?
         b.add(.Delete, "/api/v1/sessions/{id}", 27)?
+        b.add(.Post, "/api/v1/compat", 28)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -112,7 +113,7 @@ layer App.Rigverse: http.App needs { std.sys.Clock, sql.Db } fails { sql.Error }
                 .with_added_header("access-control-allow-origin", "*")
         }
         http.Response.text(result.status.to_u16(), result.body)
-            .with_content_type("application/json")
+            .with_content_type(result.content_type)
             .with_added_header("access-control-allow-origin", "*")
     }
 }
