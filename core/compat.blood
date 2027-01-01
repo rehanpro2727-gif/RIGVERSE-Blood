@@ -1,0 +1,320 @@
+namespace rigverse.core
+
+// RIGVERSE compatibility engine, ported rule for rule from
+// apps/web/src/lib/engine/check.ts in the original TypeScript RIGVERSE.
+//
+// Same behaviour as the original: rules whose parts are not selected yet
+// are skipped, and only non-OK results are returned.
+//
+// One deliberate fix: the original score divided by the number of
+// problems, so a single warning scored 0. Here the score starts at 100
+// and loses 25 per error and 10 per warning, floored at 0.
+
+pub fn required_psu_wattage(total_tdp_w: u64) -> u64 {
+    // ceil(total_tdp * 1.3), in integer maths.
+    (total_tdp_w * psu_headroom_permille() + 999) / 1000
+}
+
+pub fn total_tdp_w(build: BuildSpecs) -> u64 {
+    let cpu_tdp = if build.cpu is .Some(cpu) { cpu.tdp_w } else { 0 }
+    let gpu_tdp = if build.gpu is .Some(gpu) { gpu.tdp_w } else { 0 }
+    // +50W for motherboard, RAM, storage and fans, as in the original.
+    cpu_tdp + gpu_tdp + 50
+}
+
+fn problem(
+    rule_id: str,
+    category_a: Category,
+    category_b: Category,
+    status: CompatStatus,
+    message: str,
+    suggestion: str,
+) -> CompatResult {
+    CompatResult {
+        rule_id: rule_id.clone(),
+        category_a: category_a,
+        category_b: category_b,
+        status: status,
+        message: message.clone(),
+        suggestion: suggestion.clone(),
+    }
+}
+
+pub fn run_compatibility(build: BuildSpecs) -> Vec<CompatResult> {
+    let results: Vec<CompatResult> = []
+
+    // CPU <-> Motherboard socket
+    if build.cpu is .Some(cpu) {
+        if build.motherboard is .Some(mb) {
+            if cpu.socket != mb.socket {
+                results.push(problem(
+                    "cpu-mb-socket",
+                    Category.Cpu,
+                    Category.Motherboard,
+                    CompatStatus.Error,
+                    "CPU socket (${socket_label(cpu.socket)}) does not match motherboard socket (${socket_label(mb.socket)}).",
+                    "Choose a motherboard with ${socket_label(cpu.socket)} socket.",
+                ))
+            }
+        }
+    }
+
+    // Motherboard <-> RAM generation and capacity
+    if build.motherboard is .Some(mb) {
+        if build.ram is .Some(ram) {
+            if !motherboard_supports_ram_gen(mb, ram.gen) {
+                results.push(problem(
+                    "mb-ram-gen",
+                    Category.Motherboard,
+                    Category.Ram,
+                    CompatStatus.Error,
+                    "Motherboard does not support ${ram_gen_label(ram.gen)} RAM.",
+                    "Choose RAM generation supported by this motherboard.",
+                ))
+            }
+            let total_ram_gb = ram.capacity_per_stick_gb * ram.sticks
+            if total_ram_gb > mb.max_ram_gb {
+                results.push(problem(
+                    "mb-ram-capacity",
+                    Category.Motherboard,
+                    Category.Ram,
+                    CompatStatus.Error,
+                    "RAM total (${total_ram_gb} GB) exceeds motherboard max capacity (${mb.max_ram_gb} GB).",
+                    "Reduce total RAM to ${mb.max_ram_gb} GB or less.",
+                ))
+            }
+        }
+    }
+
+    // GPU <-> Case clearance
+    if build.gpu is .Some(gpu) {
+        if build.pc_case is .Some(pc_case) {
+            if gpu.length_mm > pc_case.max_gpu_length_mm {
+                results.push(problem(
+                    "gpu-case-clearance",
+                    Category.Gpu,
+                    Category.PcCase,
+                    CompatStatus.Error,
+                    "GPU length (${gpu.length_mm} mm) exceeds case max GPU clearance (${pc_case.max_gpu_length_mm} mm).",
+                    "Choose a case with at least ${gpu.length_mm} mm GPU clearance.",
+                ))
+            }
+        }
+    }
+
+    // PSU wattage vs total system TDP
+    if build.psu is .Some(psu) {
+        if build.cpu is .Some(_cpu) {
+            let tdp = total_tdp_w(build)
+            let required = required_psu_wattage(tdp)
+            if psu.wattage < required {
+                results.push(problem(
+                    "psu-wattage",
+                    Category.Psu,
+                    Category.Cpu,
+                    CompatStatus.Error,
+                    "PSU (${psu.wattage}W) is below recommended ${required}W (total system TDP ~${tdp}W + 30% headroom).",
+                    "Upgrade to a ${required}W or higher PSU.",
+                ))
+            }
+        }
+    }
+
+    // CPU cooler <-> Case clearance
+    if build.cooling is .Some(cooling) {
+        if build.pc_case is .Some(pc_case) {
+            let is_air = cooling.kind == CoolerKind.Air
+            if is_air && cooling.height_mm != 0 && cooling.height_mm > pc_case.max_cooler_height_mm {
+                results.push(problem(
+                    "cooler-case-clearance",
+                    Category.Cooling,
+                    Category.PcCase,
+                    CompatStatus.Warning,
+                    "Cooler height (${cooling.height_mm} mm) may exceed case max cooler height (${pc_case.max_cooler_height_mm} mm).",
+                    "Choose a shorter cooler (under ${pc_case.max_cooler_height_mm} mm).",
+                ))
+            }
+        }
+    }
+
+    // CPU cooler <-> Socket
+    if build.cooling is .Some(cooling) {
+        if build.cpu is .Some(cpu) {
+            if !cooler_supports_socket(cooling, cpu.socket) {
+                results.push(problem(
+                    "cooler-socket",
+                    Category.Cooling,
+                    Category.Cpu,
+                    CompatStatus.Error,
+                    "Cooler does not support ${socket_label(cpu.socket)} socket.",
+                    "Choose a cooler that supports ${socket_label(cpu.socket)} socket.",
+                ))
+            }
+        }
+    }
+
+    // Storage <-> Motherboard M.2 length
+    if build.storage is .Some(storage) {
+        if build.motherboard is .Some(mb) {
+            if storage.form == StorageForm.M2 && storage.length != 0 {
+                if !motherboard_supports_m2_length(mb, storage.length) {
+                    results.push(problem(
+                        "storage-m2-length",
+                        Category.Storage,
+                        Category.Motherboard,
+                        CompatStatus.Error,
+                        "M.2 SSD length (${storage.length} mm) does not match any motherboard M.2 slot.",
+                        "Choose an M.2 SSD with a compatible length.",
+                    ))
+                }
+            }
+        }
+    }
+
+    // Motherboard <-> Case form factor
+    if build.motherboard is .Some(mb) {
+        if build.pc_case is .Some(pc_case) {
+            if !case_supports_form_factor(pc_case, mb.form_factor) {
+                results.push(problem(
+                    "mb-case-formfactor",
+                    Category.Motherboard,
+                    Category.PcCase,
+                    CompatStatus.Error,
+                    "Motherboard form factor (${form_factor_label(mb.form_factor)}) is not supported by this case.",
+                    "Choose a ${form_factor_label(mb.form_factor)} compatible case.",
+                ))
+            }
+        }
+    }
+
+    // CPU TDP vs cooler capacity
+    if build.cpu is .Some(cpu) {
+        if build.cooling is .Some(cooling) {
+            if cooling.tdp_capacity_w < cpu.tdp_w {
+                results.push(problem(
+                    "cpu-cooler-capacity",
+                    Category.Cpu,
+                    Category.Cooling,
+                    CompatStatus.Warning,
+                    "Cooler capacity (${cooling.tdp_capacity_w}W) may be insufficient for CPU TDP (${cpu.tdp_w}W).",
+                    "Choose a cooler rated for at least ${cpu.tdp_w}W.",
+                ))
+            }
+        }
+    }
+
+    results
+}
+
+pub fn overall_status(results: Vec<CompatResult>) -> Overall {
+    let has_warning = false
+    for result in results {
+        if result.status == CompatStatus.Error {
+            return Overall.Fail
+        }
+        if result.status == CompatStatus.Warning {
+            has_warning = true
+        }
+    }
+    if has_warning { Overall.Warn } else { Overall.Pass }
+}
+
+pub fn compatibility_score(results: Vec<CompatResult>) -> u64 {
+    let score: u64 = 100
+    for result in results {
+        if result.status == CompatStatus.Error {
+            score = if score >= 25 { score - 25 } else { 0 }
+        }
+        if result.status == CompatStatus.Warning {
+            score = if score >= 10 { score - 10 } else { 0 }
+        }
+    }
+    score
+}
+
+priv fn sample_build() -> BuildSpecs {
+    BuildSpecs {
+        cpu: .Some(CpuSpecs { socket: Socket.Am5, tdp_w: 65, cores: 6, threads: 12 }),
+        gpu: .Some(GpuSpecs {
+            length_mm: 240,
+            tdp_w: 115,
+            vram_gb: 8,
+            recommended_psu_w: 550,
+        }),
+        motherboard: .Some(MotherboardSpecs {
+            socket: Socket.Am5,
+            form_factor: FormFactor.MicroAtx,
+            supports_ddr3: false,
+            supports_ddr4: false,
+            supports_ddr5: true,
+            max_ram_gb: 128,
+            m2_length_a: 2280,
+            m2_length_b: 0,
+        }),
+        ram: .Some(RamSpecs {
+            gen: RamGen.Ddr5,
+            capacity_per_stick_gb: 16,
+            sticks: 2,
+            speed_mts: 6000,
+        }),
+        storage: .Some(StorageSpecs {
+            form: StorageForm.M2,
+            length: 2280,
+            capacity_gb: 1000,
+        }),
+        pc_case: .Some(CaseSpecs {
+            supports_atx: true,
+            supports_micro_atx: true,
+            supports_mini_itx: true,
+            supports_e_atx: false,
+            max_gpu_length_mm: 320,
+            max_cooler_height_mm: 160,
+        }),
+        psu: .Some(PsuSpecs { wattage: 650 }),
+        cooling: .Some(CoolingSpecs {
+            kind: CoolerKind.Air,
+            tdp_capacity_w: 150,
+            height_mm: 155,
+            socket_mask: socket_bit(Socket.Am5),
+        }),
+    }
+}
+
+test "compat sample build passes" {
+    let results = run_compatibility(sample_build())
+    assert results.is_empty()
+    assert overall_status(results) == Overall.Pass
+    assert compatibility_score(results) == 100
+}
+
+test "compat socket mismatch is an error" {
+    let build = sample_build()
+    build.motherboard = .Some(MotherboardSpecs {
+        socket: Socket.Lga1700,
+        form_factor: FormFactor.MicroAtx,
+        supports_ddr3: false,
+        supports_ddr4: true,
+        supports_ddr5: false,
+        max_ram_gb: 128,
+        m2_length_a: 2280,
+        m2_length_b: 0,
+    })
+    let results = run_compatibility(build)
+    assert overall_status(results) == Overall.Fail
+    assert compatibility_score(results) < 100
+}
+
+test "compat undersized psu is an error" {
+    let build = sample_build()
+    build.psu = .Some(PsuSpecs { wattage: 250 })
+    let results = run_compatibility(build)
+    assert overall_status(results) == Overall.Fail
+    assert required_psu_wattage(230) == 299
+    assert total_tdp_w(sample_build()) == 230
+}
+
+test "compat empty build has no problems" {
+    let results = run_compatibility(empty_build())
+    assert results.is_empty()
+    assert overall_status(results) == Overall.Pass
+}

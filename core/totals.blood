@@ -1,0 +1,190 @@
+namespace rigverse.core
+
+// RIGVERSE build totals, ported from apps/web/src/lib/totals.ts
+// in the original TypeScript RIGVERSE.
+//
+// The original took component/accessory maps plus a snapshot map.
+// Here the caller resolves each selected part to one TotalsLine first
+// (best_price_line does that from a PriceSnapshot), and compute_totals
+// stays a pure fold over those lines. Hidden parts and parts without
+// a price snapshot are simply not passed in, or marked hidden.
+
+@derive(Copy, Eq, Show)
+pub struct TotalsLine {
+    pub category: Category,
+    pub is_accessory: bool,
+    pub hidden: bool,
+    // Item price at the best seller, excluding shipping.
+    pub price: u64,
+    pub shipping: u64,
+    // List price. Falls back to price when unknown.
+    pub mrp: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub struct BuildTotals {
+    pub component_price: u64,
+    pub accessory_price: u64,
+    pub subtotal: u64,
+    pub shipping: u64,
+    pub total: u64,
+    pub savings_vs_mrp: u64,
+    pub line_count: u64,
+}
+
+// Split a snapshot's best landed price back into price + shipping,
+// so shipping is never charged twice. Mirrors priceLine() in totals.ts.
+pub fn best_price_line(
+    snapshot: PriceSnapshot,
+    category: Category,
+    is_accessory: bool,
+) -> TotalsLine {
+    for seller_price in snapshot.sellers {
+        if seller_price.seller_id == snapshot.best_seller_id {
+            let mrp = if seller_price.original_price != 0 {
+                seller_price.original_price
+            } else {
+                seller_price.price
+            }
+            return TotalsLine {
+                category: category,
+                is_accessory: is_accessory,
+                hidden: false,
+                price: seller_price.price,
+                shipping: seller_price.shipping,
+                mrp: mrp,
+            }
+        }
+    }
+    TotalsLine {
+        category: category,
+        is_accessory: is_accessory,
+        hidden: false,
+        price: snapshot.best_price,
+        shipping: 0,
+        mrp: snapshot.best_price,
+    }
+}
+
+pub fn compute_totals(lines: Vec<TotalsLine>) -> BuildTotals {
+    let component_price: u64 = 0
+    let accessory_price: u64 = 0
+    let shipping: u64 = 0
+    let savings_vs_mrp: u64 = 0
+    let line_count: u64 = 0
+
+    for line in lines {
+        if !line.hidden {
+            if line.is_accessory {
+                accessory_price = accessory_price + line.price
+            } else {
+                component_price = component_price + line.price
+            }
+            shipping = shipping + line.shipping
+            if line.mrp > line.price {
+                savings_vs_mrp = savings_vs_mrp + (line.mrp - line.price)
+            }
+            line_count = line_count + 1
+        }
+    }
+
+    let subtotal = component_price + accessory_price
+    BuildTotals {
+        component_price: component_price,
+        accessory_price: accessory_price,
+        subtotal: subtotal,
+        shipping: shipping,
+        total: subtotal + shipping,
+        savings_vs_mrp: savings_vs_mrp,
+        line_count: line_count,
+    }
+}
+
+// Indian digit grouping: last three digits, then pairs.
+// format_inr(1234567) == "₹12,34,567"
+pub fn format_inr(value: u64) -> str {
+    let digits = "${value}"
+    let len = digits.len()
+    if len <= 3 {
+        return "₹${digits}"
+    }
+
+    let out = std.bytes.Bytes.new()
+    // ₹ is three UTF-8 bytes.
+    out.push_byte(226)
+    out.push_byte(130)
+    out.push_byte(185)
+
+    let head_len = len - 3
+    let first_group = if head_len % 2 == 0 { 2 } else { 1 }
+    let index: u64 = 0
+
+    for c in digits.chars() {
+        let u: u32 = c
+        if index == first_group && head_len > first_group {
+            out.push_byte(44)
+        } else if index > first_group && index < head_len && (index - first_group) % 2 == 0 {
+            out.push_byte(44)
+        } else if index == head_len {
+            out.push_byte(44)
+        }
+        out.push_byte(u.to_u8())
+        index = index + 1
+    }
+
+    out.to_str() ?? "₹${digits}"
+}
+
+test "totals fold components accessories shipping and savings" {
+    let lines: Vec<TotalsLine> = [
+        TotalsLine {
+            category: Category.Cpu,
+            is_accessory: false,
+            hidden: false,
+            price: 18000,
+            shipping: 0,
+            mrp: 22000,
+        },
+        TotalsLine {
+            category: Category.Gpu,
+            is_accessory: false,
+            hidden: false,
+            price: 32000,
+            shipping: 499,
+            mrp: 32000,
+        },
+        TotalsLine {
+            category: Category.Cooling,
+            is_accessory: true,
+            hidden: false,
+            price: 3000,
+            shipping: 199,
+            mrp: 4500,
+        },
+        TotalsLine {
+            category: Category.Ram,
+            is_accessory: false,
+            hidden: true,
+            price: 99999,
+            shipping: 999,
+            mrp: 99999,
+        },
+    ]
+    let totals = compute_totals(lines)
+    assert totals.component_price == 50000
+    assert totals.accessory_price == 3000
+    assert totals.subtotal == 53000
+    assert totals.shipping == 698
+    assert totals.total == 53698
+    assert totals.savings_vs_mrp == 5500
+    assert totals.line_count == 3
+}
+
+test "totals format inr uses indian grouping" {
+    assert format_inr(0) == "₹0"
+    assert format_inr(999) == "₹999"
+    assert format_inr(1000) == "₹1,000"
+    assert format_inr(100000) == "₹1,00,000"
+    assert format_inr(1234567) == "₹12,34,567"
+    assert format_inr(150000) == "₹1,50,000"
+}

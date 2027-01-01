@@ -1,0 +1,369 @@
+namespace rigverse.core
+
+// RIGVERSE pricing core, ported from apps/web/src/lib/pricing
+// (freshness.ts, aggregator.ts, normalize.ts) and apps/web/src/models/price.ts
+// in the original TypeScript RIGVERSE.
+//
+// Adaptations for a pure core:
+// - Money is whole rupees (u64), not float. parse_inr rounds paise half up.
+// - Time is passed in as age / now in milliseconds, instead of reading
+//   Date.now() inside, so every function here is deterministic and testable.
+// - original_price 0 means unknown, instead of undefined.
+
+@derive(Copy, Eq, Show)
+pub enum PricingError {
+    EmptyRecords,
+}
+
+pub struct Seller {
+    pub id: str,
+    pub name: str,
+    // Free shipping at or above this price. 0 means always free.
+    pub free_above: u64,
+    pub flat_shipping: u64,
+}
+
+pub struct PriceRecord {
+    pub product_id: str,
+    pub seller_id: str,
+    pub price: u64,
+    pub original_price: u64,
+    pub in_stock: bool,
+    pub scraped_at_ms: u64,
+    pub url: str,
+}
+
+pub struct SellerPrice {
+    pub seller_id: str,
+    pub seller_name: str,
+    pub price: u64,
+    pub original_price: u64,
+    pub discount_pct: u64,
+    pub shipping: u64,
+    pub total: u64,
+    pub in_stock: bool,
+}
+
+pub struct PriceSnapshot {
+    pub product_id: str,
+    pub best_price: u64,
+    pub best_seller_id: str,
+    pub best_seller_name: str,
+    pub avg_price: u64,
+    pub min_price: u64,
+    pub max_price: u64,
+    pub freshness: Freshness,
+    pub last_updated_ms: u64,
+    pub sellers: Vec<SellerPrice>,
+}
+
+// Freshness thresholds from the original: under 6h LIVE, under 24h FRESH,
+// under 7 days STALE, otherwise UNKNOWN.
+pub fn freshness_from_age_ms(age_ms: u64) -> Freshness {
+    if age_ms < 6 * 60 * 60 * 1000 {
+        Freshness.Live
+    } else if age_ms < 24 * 60 * 60 * 1000 {
+        Freshness.Fresh
+    } else if age_ms < 7 * 24 * 60 * 60 * 1000 {
+        Freshness.Stale
+    } else {
+        Freshness.Unknown
+    }
+}
+
+pub fn freshness_label(freshness: Freshness) -> str {
+    match freshness {
+        Freshness.Live => "LIVE",
+        Freshness.Fresh => "FRESH",
+        Freshness.Stale => "STALE",
+        Freshness.Unknown => "UNKNOWN",
+    }
+}
+
+pub fn is_price_fresh(freshness: Freshness) -> bool {
+    freshness == Freshness.Live || freshness == Freshness.Fresh
+}
+
+pub fn is_price_stale(freshness: Freshness) -> bool {
+    !is_price_fresh(freshness)
+}
+
+fn shipping_for_seller(seller: Option<Seller>, price: u64) -> u64 {
+    if seller is .Some(found) {
+        if price >= found.free_above { 0 } else { found.flat_shipping }
+    } else {
+        0
+    }
+}
+
+fn find_seller(sellers: Vec<Seller>, seller_id: str) -> Option<Seller> {
+    for seller in sellers {
+        if seller.id == seller_id {
+            return .Some(Seller {
+                id: seller.id.clone(),
+                name: seller.name.clone(),
+                free_above: seller.free_above,
+                flat_shipping: seller.flat_shipping,
+            })
+        }
+    }
+    .None
+}
+
+fn discount_pct(price: u64, original_price: u64) -> u64 {
+    if original_price == 0 || price >= original_price {
+        0
+    } else {
+        ((original_price - price) * 100 + original_price / 2) / original_price
+    }
+}
+
+// Combine seller price records for one product into a snapshot.
+// Best price is the lowest landed cost (price + shipping) among
+// in-stock sellers, falling back to all sellers when none are in stock.
+pub fn aggregate_prices(
+    records: Vec<PriceRecord>,
+    sellers: Vec<Seller>,
+    now_ms: u64,
+) -> PriceSnapshot fails { PricingError } {
+    if records.is_empty() {
+        fail PricingError.EmptyRecords
+    }
+
+    let seller_prices: Vec<SellerPrice> = []
+    let last_updated_ms: u64 = 0
+    let product_id = records[0].product_id.clone()
+
+    for record in records {
+        let seller = find_seller(sellers, record.seller_id)
+        let shipping = shipping_for_seller(seller, record.price)
+        let seller_name = if seller is .Some(found) {
+            found.name.clone()
+        } else {
+            record.seller_id.clone()
+        }
+        seller_prices.push(SellerPrice {
+            seller_id: record.seller_id.clone(),
+            seller_name: seller_name,
+            price: record.price,
+            original_price: record.original_price,
+            discount_pct: discount_pct(record.price, record.original_price),
+            shipping: shipping,
+            total: record.price + shipping,
+            in_stock: record.in_stock,
+        })
+        if record.scraped_at_ms > last_updated_ms {
+            last_updated_ms = record.scraped_at_ms
+        }
+    }
+
+    let any_in_stock = false
+    for seller_price in seller_prices {
+        if seller_price.in_stock {
+            any_in_stock = true
+        }
+    }
+
+    let best_price: u64 = 0
+    let best_seller_id = ""
+    let best_seller_name = "Unknown"
+    let avg_sum: u64 = 0
+    let avg_count: u64 = 0
+    let min_price: u64 = 0
+    let max_price: u64 = 0
+    let first = true
+
+    for seller_price in seller_prices {
+        if first || seller_price.price < min_price {
+            min_price = seller_price.price
+        }
+        if first || seller_price.price > max_price {
+            max_price = seller_price.price
+        }
+        first = false
+
+        let counts_for_best = seller_price.in_stock || !any_in_stock
+        if counts_for_best {
+            if best_seller_id.is_empty() || seller_price.total < best_price {
+                best_price = seller_price.total
+                best_seller_id = seller_price.seller_id.clone()
+                best_seller_name = seller_price.seller_name.clone()
+            }
+            avg_sum = avg_sum + seller_price.price
+            avg_count = avg_count + 1
+        }
+    }
+
+    let avg_price = if avg_count == 0 {
+        0
+    } else {
+        (avg_sum + avg_count / 2) / avg_count
+    }
+    let age_ms = if now_ms >= last_updated_ms { now_ms - last_updated_ms } else { 0 }
+
+    PriceSnapshot {
+        product_id: product_id,
+        best_price: best_price,
+        best_seller_id: best_seller_id,
+        best_seller_name: best_seller_name,
+        avg_price: avg_price,
+        min_price: min_price,
+        max_price: max_price,
+        freshness: freshness_from_age_ms(age_ms),
+        last_updated_ms: last_updated_ms,
+        sellers: seller_prices,
+    }
+}
+
+// Parse an INR price such as "₹1,23,456", "1,23,456.50" or "123456"
+// into whole rupees, rounding paise half up. Unparseable input is 0,
+// matching the original parseFloat(...) || 0.
+pub fn parse_inr(text: str) -> u64 {
+    let rupees: u64 = 0
+    let paise: u64 = 0
+    let paise_digits: u64 = 0
+    let seen_dot = false
+    let seen_digit = false
+
+    for c in text.chars() {
+        let u: u32 = c
+        if u == 46 {
+            seen_dot = true
+        } else if u >= 48 && u <= 57 {
+            seen_digit = true
+            let digit = (u - 48).to_u64()
+            if seen_dot {
+                if paise_digits < 2 {
+                    paise = paise * 10 + digit
+                    paise_digits = paise_digits + 1
+                }
+            } else {
+                rupees = rupees * 10 + digit
+            }
+        }
+    }
+
+    if !seen_digit {
+        return 0
+    }
+    if paise_digits == 1 {
+        paise = paise * 10
+    }
+    if paise >= 50 { rupees + 1 } else { rupees }
+}
+
+// Lowercase, replace every run of non [a-z0-9] with one hyphen,
+// and trim hyphens from both ends.
+pub fn slugify(text: str) -> str {
+    let lowered = std.text.ascii_lower_str(text)
+    let out = std.bytes.Bytes.new()
+    let pending_dash = false
+    let wrote_any = false
+
+    for c in lowered.chars() {
+        let u: u32 = c
+        let is_digit = u >= 48 && u <= 57
+        let is_alpha = u >= 97 && u <= 122
+        if is_digit || is_alpha {
+            if pending_dash && wrote_any {
+                out.push_byte(45)
+            }
+            out.push_byte(u.to_u8())
+            pending_dash = false
+            wrote_any = true
+        } else if wrote_any {
+            pending_dash = true
+        }
+    }
+
+    out.to_str() ?? ""
+}
+
+// Resolve a raw listing to a canonical product id.
+// Priority: brand + MPN, then brand + model, then product name.
+pub fn resolve_product_id(brand: str, model: str, mpn: str, product_name: str) -> str {
+    if !mpn.is_empty() {
+        slugify("${brand}_${mpn}")
+    } else if !brand.is_empty() && !model.is_empty() {
+        slugify("${brand}_${model}")
+    } else {
+        slugify(product_name)
+    }
+}
+
+pub fn content_hash(seller_id: str, price: u64, in_stock: bool) -> str {
+    if in_stock {
+        "${seller_id}_${price}_true"
+    } else {
+        "${seller_id}_${price}_false"
+    }
+}
+
+priv fn sample_sellers() -> Vec<Seller> {
+    [
+        Seller { id: "mdcomputers", name: "MDComputers", free_above: 5000, flat_shipping: 199 },
+        Seller { id: "vedant", name: "Vedant Computers", free_above: 10000, flat_shipping: 299 },
+        Seller { id: "primeabgb", name: "PrimeABGB", free_above: 0, flat_shipping: 0 },
+    ]
+}
+
+test "pricing freshness thresholds" {
+    assert freshness_from_age_ms(60 * 1000) == Freshness.Live
+    assert freshness_from_age_ms(12 * 60 * 60 * 1000) == Freshness.Fresh
+    assert freshness_from_age_ms(3 * 24 * 60 * 60 * 1000) == Freshness.Stale
+    assert freshness_from_age_ms(30 * 24 * 60 * 60 * 1000) == Freshness.Unknown
+    assert is_price_fresh(Freshness.Live)
+    assert is_price_stale(Freshness.Stale)
+}
+
+test "pricing aggregate picks lowest landed in-stock price" {
+    let now_ms: u64 = 100000000
+    let records: Vec<PriceRecord> = [
+        PriceRecord {
+            product_id: "ryzen-5-7600",
+            seller_id: "mdcomputers",
+            price: 18000,
+            original_price: 22000,
+            in_stock: true,
+            scraped_at_ms: now_ms - 60000,
+            url: "https://example.invalid/md",
+        },
+        PriceRecord {
+            product_id: "ryzen-5-7600",
+            seller_id: "vedant",
+            price: 17500,
+            original_price: 22000,
+            in_stock: false,
+            scraped_at_ms: now_ms - 60000,
+            url: "https://example.invalid/vedant",
+        },
+        PriceRecord {
+            product_id: "ryzen-5-7600",
+            seller_id: "primeabgb",
+            price: 18200,
+            original_price: 0,
+            in_stock: true,
+            scraped_at_ms: now_ms - 60000,
+            url: "https://example.invalid/prime",
+        },
+    ]
+    let snapshot = aggregate_prices(records, sample_sellers(), now_ms)?
+    // Vedant is cheaper but out of stock, so MDComputers wins on landed cost.
+    assert snapshot.best_seller_id == "mdcomputers"
+    assert snapshot.best_price == 18000
+    assert snapshot.min_price == 17500
+    assert snapshot.max_price == 18200
+    assert snapshot.freshness == Freshness.Live
+    assert snapshot.sellers.len() == 3
+}
+
+test "pricing parse inr and slugify" {
+    assert parse_inr("₹1,23,456") == 123456
+    assert parse_inr("1,23,456.50") == 123457
+    assert parse_inr("123456") == 123456
+    assert parse_inr("no price") == 0
+    assert slugify("  ASUS ROG--Strix  B650! ") == "asus-rog-strix-b650"
+    assert resolve_product_id("AMD", "Ryzen 5 7600", "", "ignored") == "amd-ryzen-5-7600"
+    assert resolve_product_id("AMD", "", "100-100001015BOX", "ignored") == "amd-100-100001015box"
+    assert content_hash("vedant", 17500, true) == "vedant_17500_true"
+}

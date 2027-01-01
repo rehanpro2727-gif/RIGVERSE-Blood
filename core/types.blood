@@ -1,0 +1,292 @@
+namespace rigverse.core
+
+// RIGVERSE core types, ported from shared/src/types and
+// apps/web/src/models in the original TypeScript RIGVERSE.
+//
+// Adaptation note: TypeScript arrays such as supportedRamGen: RAMGen[]
+// become fixed fields / bitmasks here so every spec stays Copy and the
+// compatibility engine needs no allocation to read a build.
+
+@derive(Copy, Eq, Show)
+pub enum Category {
+    Cpu,
+    Gpu,
+    Motherboard,
+    Ram,
+    Storage,
+    PcCase,
+    Psu,
+    Cooling,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Socket {
+    Am5,
+    Am4,
+    Lga1851,
+    Lga1700,
+    Lga1200,
+    Tr5,
+    Tr4,
+    Strx5,
+}
+
+@derive(Copy, Eq, Show)
+pub enum RamGen {
+    Ddr3,
+    Ddr4,
+    Ddr5,
+}
+
+@derive(Copy, Eq, Show)
+pub enum FormFactor {
+    Atx,
+    MicroAtx,
+    MiniItx,
+    EAtx,
+}
+
+@derive(Copy, Eq, Show)
+pub enum CompatStatus {
+    Ok,
+    Warning,
+    Error,
+    Info,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Overall {
+    Pass,
+    Warn,
+    Fail,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Freshness {
+    Live,
+    Fresh,
+    Stale,
+    Unknown,
+}
+
+@derive(Copy, Eq, Show)
+pub enum CoolerKind {
+    Air,
+    Aio,
+    CustomLoop,
+    Passive,
+}
+
+@derive(Copy, Eq, Show)
+pub enum StorageForm {
+    M2,
+    Inch25,
+    Inch35,
+}
+
+pub fn socket_label(socket: Socket) -> str {
+    match socket {
+        Socket.Am5 => "AM5",
+        Socket.Am4 => "AM4",
+        Socket.Lga1851 => "LGA1851",
+        Socket.Lga1700 => "LGA1700",
+        Socket.Lga1200 => "LGA1200",
+        Socket.Tr5 => "TR5",
+        Socket.Tr4 => "TR4",
+        Socket.Strx5 => "sTRX5",
+    }
+}
+
+pub fn ram_gen_label(gen: RamGen) -> str {
+    match gen {
+        RamGen.Ddr3 => "DDR3",
+        RamGen.Ddr4 => "DDR4",
+        RamGen.Ddr5 => "DDR5",
+    }
+}
+
+pub fn form_factor_label(form: FormFactor) -> str {
+    match form {
+        FormFactor.Atx => "ATX",
+        FormFactor.MicroAtx => "MICRO_ATX",
+        FormFactor.MiniItx => "MINI_ITX",
+        FormFactor.EAtx => "E_ATX",
+    }
+}
+
+pub fn category_label(category: Category) -> str {
+    match category {
+        Category.Cpu => "CPU",
+        Category.Gpu => "GPU",
+        Category.Motherboard => "MOTHERBOARD",
+        Category.Ram => "RAM",
+        Category.Storage => "STORAGE",
+        Category.PcCase => "CASE",
+        Category.Psu => "PSU",
+        Category.Cooling => "COOLING",
+    }
+}
+
+// One bit per socket, for cooler socket support.
+pub fn socket_bit(socket: Socket) -> u64 {
+    match socket {
+        Socket.Am5 => 1,
+        Socket.Am4 => 2,
+        Socket.Lga1851 => 4,
+        Socket.Lga1700 => 8,
+        Socket.Lga1200 => 16,
+        Socket.Tr5 => 32,
+        Socket.Tr4 => 64,
+        Socket.Strx5 => 128,
+    }
+}
+
+// 30% headroom on total system TDP, as permille so core maths stays integer.
+pub fn psu_headroom_permille() -> u64 {
+    1300
+}
+
+pub fn default_budget_inr() -> u64 {
+    150000
+}
+
+@derive(Copy, Eq, Show)
+pub struct CpuSpecs {
+    pub socket: Socket,
+    pub tdp_w: u64,
+    pub cores: u64,
+    pub threads: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub struct GpuSpecs {
+    pub length_mm: u64,
+    pub tdp_w: u64,
+    pub vram_gb: u64,
+    pub recommended_psu_w: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub struct MotherboardSpecs {
+    pub socket: Socket,
+    pub form_factor: FormFactor,
+    pub supports_ddr3: bool,
+    pub supports_ddr4: bool,
+    pub supports_ddr5: bool,
+    pub max_ram_gb: u64,
+    // M.2 lengths such as 2280. 0 means no slot in that position.
+    pub m2_length_a: u64,
+    pub m2_length_b: u64,
+}
+
+pub fn motherboard_supports_ram_gen(mb: MotherboardSpecs, gen: RamGen) -> bool {
+    match gen {
+        RamGen.Ddr3 => mb.supports_ddr3,
+        RamGen.Ddr4 => mb.supports_ddr4,
+        RamGen.Ddr5 => mb.supports_ddr5,
+    }
+}
+
+pub fn motherboard_supports_m2_length(mb: MotherboardSpecs, length: u64) -> bool {
+    length != 0 && (mb.m2_length_a == length || mb.m2_length_b == length)
+}
+
+@derive(Copy, Eq, Show)
+pub struct RamSpecs {
+    pub gen: RamGen,
+    pub capacity_per_stick_gb: u64,
+    pub sticks: u64,
+    pub speed_mts: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub struct StorageSpecs {
+    pub form: StorageForm,
+    // M.2 length such as 2280. 0 when unknown / not M.2.
+    pub length: u64,
+    pub capacity_gb: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub struct CaseSpecs {
+    pub supports_atx: bool,
+    pub supports_micro_atx: bool,
+    pub supports_mini_itx: bool,
+    pub supports_e_atx: bool,
+    pub max_gpu_length_mm: u64,
+    pub max_cooler_height_mm: u64,
+}
+
+pub fn case_supports_form_factor(pc_case: CaseSpecs, form: FormFactor) -> bool {
+    match form {
+        FormFactor.Atx => pc_case.supports_atx,
+        FormFactor.MicroAtx => pc_case.supports_micro_atx,
+        FormFactor.MiniItx => pc_case.supports_mini_itx,
+        FormFactor.EAtx => pc_case.supports_e_atx,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct PsuSpecs {
+    pub wattage: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub struct CoolingSpecs {
+    pub kind: CoolerKind,
+    pub tdp_capacity_w: u64,
+    // 0 when unknown, or for AIO / custom loop.
+    pub height_mm: u64,
+    // Bitmask from socket_bit. 0 means support is unknown, so no error.
+    pub socket_mask: u64,
+}
+
+pub fn cooler_supports_socket(cooling: CoolingSpecs, socket: Socket) -> bool {
+    cooling.socket_mask == 0 || (cooling.socket_mask & socket_bit(socket)) != 0
+}
+
+// A build being checked. Missing parts are .None, exactly like the
+// original engine skipping rules whose parts are not selected yet.
+@derive(Eq, Show)
+pub struct BuildSpecs {
+    pub cpu: Option<CpuSpecs>,
+    pub gpu: Option<GpuSpecs>,
+    pub motherboard: Option<MotherboardSpecs>,
+    pub ram: Option<RamSpecs>,
+    pub storage: Option<StorageSpecs>,
+    pub pc_case: Option<CaseSpecs>,
+    pub psu: Option<PsuSpecs>,
+    pub cooling: Option<CoolingSpecs>,
+}
+
+pub fn empty_build() -> BuildSpecs {
+    BuildSpecs {
+        cpu: .None,
+        gpu: .None,
+        motherboard: .None,
+        ram: .None,
+        storage: .None,
+        pc_case: .None,
+        psu: .None,
+        cooling: .None,
+    }
+}
+
+pub struct CompatResult {
+    pub rule_id: str,
+    pub category_a: Category,
+    pub category_b: Category,
+    pub status: CompatStatus,
+    pub message: str,
+    // Empty when there is no suggestion.
+    pub suggestion: str,
+}
+
+test "core labels and socket bits" {
+    assert socket_label(Socket.Am5) == "AM5"
+    assert ram_gen_label(RamGen.Ddr5) == "DDR5"
+    assert form_factor_label(FormFactor.MicroAtx) == "MICRO_ATX"
+    assert category_label(Category.PcCase) == "CASE"
+    assert socket_bit(Socket.Am5) != socket_bit(Socket.Lga1700)
+    assert psu_headroom_permille() == 1300
+}

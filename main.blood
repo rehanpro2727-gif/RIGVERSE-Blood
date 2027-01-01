@@ -1,0 +1,160 @@
+namespace rigverse
+
+// RIGVERSE-Blood entry point.
+// First slice of the rewrite: the pure core logic (compatibility,
+// pricing, totals) running natively in Blood. API and UI come next.
+
+pub fn overall_label(overall: rigverse.core.Overall) -> str {
+    match overall {
+        rigverse.core.Overall.Pass => "PASS",
+        rigverse.core.Overall.Warn => "WARN",
+        rigverse.core.Overall.Fail => "FAIL",
+    }
+}
+
+pub fn demo_build() -> rigverse.core.BuildSpecs {
+    rigverse.core.BuildSpecs {
+        cpu: .Some(rigverse.core.CpuSpecs {
+            socket: rigverse.core.Socket.Am5,
+            tdp_w: 65,
+            cores: 6,
+            threads: 12,
+        }),
+        gpu: .Some(rigverse.core.GpuSpecs {
+            length_mm: 240,
+            tdp_w: 115,
+            vram_gb: 8,
+            recommended_psu_w: 550,
+        }),
+        motherboard: .Some(rigverse.core.MotherboardSpecs {
+            socket: rigverse.core.Socket.Am5,
+            form_factor: rigverse.core.FormFactor.MicroAtx,
+            supports_ddr3: false,
+            supports_ddr4: false,
+            supports_ddr5: true,
+            max_ram_gb: 128,
+            m2_length_a: 2280,
+            m2_length_b: 0,
+        }),
+        ram: .Some(rigverse.core.RamSpecs {
+            gen: rigverse.core.RamGen.Ddr5,
+            capacity_per_stick_gb: 16,
+            sticks: 2,
+            speed_mts: 6000,
+        }),
+        storage: .Some(rigverse.core.StorageSpecs {
+            form: rigverse.core.StorageForm.M2,
+            length: 2280,
+            capacity_gb: 1000,
+        }),
+        pc_case: .Some(rigverse.core.CaseSpecs {
+            supports_atx: true,
+            supports_micro_atx: true,
+            supports_mini_itx: true,
+            supports_e_atx: false,
+            max_gpu_length_mm: 320,
+            max_cooler_height_mm: 160,
+        }),
+        psu: .Some(rigverse.core.PsuSpecs { wattage: 650 }),
+        cooling: .Some(rigverse.core.CoolingSpecs {
+            kind: rigverse.core.CoolerKind.Air,
+            tdp_capacity_w: 150,
+            height_mm: 155,
+            socket_mask: rigverse.core.socket_bit(rigverse.core.Socket.Am5),
+        }),
+    }
+}
+
+pub fn main()
+    needs { std.sys.Stdio }
+    fails { std.sys.IoError, rigverse.core.PricingError }
+{
+    let build = demo_build()
+    let results = rigverse.core.run_compatibility(build)
+    let overall = rigverse.core.overall_status(results)
+    let score = rigverse.core.compatibility_score(results)
+    let tdp = rigverse.core.total_tdp_w(build)
+    let required_psu = rigverse.core.required_psu_wattage(tdp)
+
+    // Price the CPU through the pricing core, like the real catalog will.
+    let now_ms: u64 = 100000000
+    let sellers: Vec<rigverse.core.Seller> = [
+        rigverse.core.Seller {
+            id: "mdcomputers",
+            name: "MDComputers",
+            free_above: 5000,
+            flat_shipping: 199,
+        },
+        rigverse.core.Seller {
+            id: "vedant",
+            name: "Vedant Computers",
+            free_above: 10000,
+            flat_shipping: 299,
+        },
+    ]
+    let cpu_records: Vec<rigverse.core.PriceRecord> = [
+        rigverse.core.PriceRecord {
+            product_id: "ryzen-5-7600",
+            seller_id: "mdcomputers",
+            price: 18000,
+            original_price: 22000,
+            in_stock: true,
+            scraped_at_ms: now_ms - 60000,
+            url: "https://example.invalid/mdcomputers",
+        },
+        rigverse.core.PriceRecord {
+            product_id: "ryzen-5-7600",
+            seller_id: "vedant",
+            price: 17500,
+            original_price: 22000,
+            in_stock: false,
+            scraped_at_ms: now_ms - 60000,
+            url: "https://example.invalid/vedant",
+        },
+    ]
+    let cpu_snapshot = rigverse.core.aggregate_prices(cpu_records, sellers, now_ms)?
+    let cpu_line = rigverse.core.best_price_line(
+        cpu_snapshot,
+        rigverse.core.Category.Cpu,
+        false,
+    )
+
+    let lines: Vec<rigverse.core.TotalsLine> = [
+        cpu_line,
+        rigverse.core.TotalsLine {
+            category: rigverse.core.Category.Gpu,
+            is_accessory: false,
+            hidden: false,
+            price: 32000,
+            shipping: 499,
+            mrp: 32000,
+        },
+        rigverse.core.TotalsLine {
+            category: rigverse.core.Category.Ram,
+            is_accessory: false,
+            hidden: false,
+            price: 9500,
+            shipping: 0,
+            mrp: 12000,
+        },
+    ]
+    let totals = rigverse.core.compute_totals(lines)
+
+    std.sys.Stdio.write_out("RIGVERSE-Blood core\n")?
+    std.sys.Stdio.write_out("compatibility: ${overall_label(overall)} (score ${score}/100)\n")?
+    for result in results {
+        std.sys.Stdio.write_out("- ${result.message}\n")?
+    }
+    std.sys.Stdio.write_out("system TDP ~${tdp}W, recommended PSU ${required_psu}W\n")?
+    std.sys.Stdio.write_out("CPU best price: ${rigverse.core.format_inr(cpu_snapshot.best_price)}")?
+    std.sys.Stdio.write_out(" at ${cpu_snapshot.best_seller_name}")?
+    std.sys.Stdio.write_out(" (${rigverse.core.freshness_label(cpu_snapshot.freshness)})\n")?
+    std.sys.Stdio.write_out("build total: ${rigverse.core.format_inr(totals.total)}")?
+    std.sys.Stdio.write_out(" (savings vs MRP ${rigverse.core.format_inr(totals.savings_vs_mrp)})\n")?
+}
+
+test "main demo build passes compatibility" {
+    let results = rigverse.core.run_compatibility(demo_build())
+    assert results.is_empty()
+    assert overall_label(rigverse.core.Overall.Pass) == "PASS"
+}

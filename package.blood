@@ -1,0 +1,5 @@
+Package {
+    name: "rigverse"
+    version: "0.1.0"
+    entry: "rigverse.main"
+}
