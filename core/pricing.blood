@@ -24,7 +24,7 @@ pub struct Seller {
     pub flat_shipping: u64,
 }
 
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, sql.Row)
 pub struct PriceRecord {
     pub id: str,
     pub product_id: str,

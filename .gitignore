@@ -8,3 +8,7 @@
 *.obj
 /rigverse-blood
 /rigverse
+
+*.db
+*.db-wal
+*.db-shm

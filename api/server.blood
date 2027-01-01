@@ -3,6 +3,8 @@ namespace rigverse.app
 // HTTP adapter for the RIGVERSE API router (api/router.blood).
 // Run it with: blood run rigverse.app.main
 // Port comes from $PORT, defaulting to 4000 like the original API.
+// Data persists in a SQLite file from $RIGVERSE_DB, default
+// rigverse.db in the working directory (see catalog/persistence.blood).
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } {
     let ns = std.time.wall_ns()
@@ -24,12 +26,15 @@ fn method_label(method: http.Method) -> str {
     }
 }
 
-fn seeded_store() -> std.sync.Shared<std.sync.Mutex<Store>> needs { std.sys.Clock } {
-    std.sync.Shared.new_mutex<Store>(seed_store(now_ms()))
+fn loaded_store() -> std.sync.Shared<std.sync.Mutex<Store>>
+    needs { std.sys.Clock, sql.Db }
+    fails { sql.Error }
+{
+    std.sync.Shared.new_mutex<Store>(load_store(now_ms())?)
 }
 
-layer App.Rigverse: http.App needs { std.sys.Clock } {
-    let store: std.sync.Shared<std.sync.Mutex<Store>> = seeded_store()
+layer App.Rigverse: http.App needs { std.sys.Clock, sql.Db } fails { sql.Error } {
+    let store: std.sync.Shared<std.sync.Mutex<Store>> = loaded_store()?
 
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
@@ -87,7 +92,19 @@ layer App.Rigverse: http.App needs { std.sys.Clock } {
         let at_ms = now_ms()
 
         let result = std.sync.Shared.with_mutex(store, { mut s =>
-            handle_request(mut s, method, path, query, body, authorization, at_ms)
+            let response = handle_request(mut s, method, path, query, body, authorization, at_ms)
+            // Write-through: persist after every successful mutation.
+            let is_mutation = method == "POST" || method == "PUT" || method == "DELETE"
+            if is_mutation && response.status < 300 {
+                let saved = try { save_store(s)?; true } catch { _ => false }
+                if !saved {
+                    return ApiResponse {
+                        status: 500,
+                        body: "{\"success\":false,\"error\":\"Persistence failed\"}",
+                    }
+                }
+            }
+            response
         })
 
         if result.status == 204 {
@@ -100,18 +117,21 @@ layer App.Rigverse: http.App needs { std.sys.Clock } {
     }
 }
 
-pub fn main() fails { std.sys.IoError, http.RouteConflict } {
-    provide { std.sys.Host, App.Rigverse } {
+pub fn main() fails { std.sys.IoError, http.RouteConflict, sql.Error } {
+    provide { std.sys.Host } {
         let port_text = std.sys.Env.var("PORT") ?? "4000"
         let parsed = std.num.parse_u64(port_text) ?? 4000
         let port = if parsed == 0 || parsed > 65535 { 4000 } else { parsed }
-        std.sys.Stdio.eprintln("Rigverse API listening on port ${port}")
-        http.serve(port.to_u16())?
+        let db_path = std.sys.Env.var("RIGVERSE_DB") ?? "rigverse.db"
+        provide { sql.sqlite.Open(db_path, .{}), App.Rigverse } {
+            std.sys.Stdio.eprintln("Rigverse API listening on port ${port} (db: ${db_path})")
+            http.serve(port.to_u16())?
+        }
     }
 }
 
 test "api server loopback health and catalog" {
-    provide { std.sys.Clock.Fixed, App.Rigverse, http.Call.Loopback } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, App.Rigverse, http.Call.Loopback } {
         let health = http.call(.Get, "/health")
         assert health.status == 200
 

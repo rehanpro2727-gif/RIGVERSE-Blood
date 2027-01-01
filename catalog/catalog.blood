@@ -12,7 +12,7 @@ namespace rigverse.app
 // They are labelled as estimates in the README and must not be shown
 // to users as live-checked prices.
 
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, sql.Row)
 pub struct Product {
     pub id: str,
     pub slug: str,
@@ -31,7 +31,7 @@ pub struct Product {
     pub mrp: u64,
 }
 
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, sql.Row)
 pub struct SellerRecord {
     pub id: str,
     pub name: str,
@@ -70,7 +70,7 @@ pub struct BuildRecord {
     pub updated_at_ms: u64,
 }
 
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, sql.Row)
 pub struct SessionRecord {
     pub id: str,
     pub user_id: str,

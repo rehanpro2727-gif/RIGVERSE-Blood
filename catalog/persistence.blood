@@ -1,0 +1,179 @@
+namespace rigverse.app
+
+// SQLite persistence for the RIGVERSE store.
+//
+// Replaces the original Prisma/Postgres layer for this prototype
+// track: Blood's `sql` interface over `sql.sqlite`, one file on disk
+// (default rigverse.db, override with $RIGVERSE_DB). The same query
+// code can run on Postgres later by swapping the provided layer to
+// sql.pg; the store/router above it does not change.
+//
+// Model: the API works on the in-memory Store (catalog/catalog.blood).
+// On startup load_store reads every table into a Store, seeding and
+// saving the catalog first when the database is empty. After every
+// successful mutation the server calls save_store, which rewrites the
+// tables from the Store inside one write transaction. That is a
+// whole-store sync, not per-row updates: simple and correct at
+// catalog scale, and the seam to replace when row-level writes matter.
+
+// Build rows keep components as JSON text, like the original Prisma
+// Json column.
+@derive(sql.Row, Eq, Show)
+pub struct BuildRow {
+    pub id: str,
+    pub title: str,
+    pub stage: str,
+    pub visibility: str,
+    pub user_id: str,
+    pub components_json: str,
+    pub accessories_json: str,
+    pub totals_json: str,
+    pub scene_state_json: str,
+    pub created_at_ms: u64,
+    pub updated_at_ms: u64,
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct MetaRow {
+    pub key: str,
+    pub value: u64,
+}
+
+pub fn ensure_schema() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, category TEXT NOT NULL, subcategory TEXT NOT NULL, description TEXT NOT NULL, image_url TEXT NOT NULL, specs TEXT NOT NULL, price INTEGER NOT NULL, mrp INTEGER NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS sellers(id TEXT PRIMARY KEY, name TEXT NOT NULL, domain TEXT NOT NULL, seller_type TEXT NOT NULL, website TEXT NOT NULL, sales_region TEXT NOT NULL, free_above INTEGER NOT NULL, flat_shipping INTEGER NOT NULL, reliability INTEGER NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS prices(id TEXT PRIMARY KEY, product_id TEXT NOT NULL, seller_id TEXT NOT NULL, price INTEGER NOT NULL, original_price INTEGER NOT NULL, in_stock INTEGER NOT NULL, scraped_at_ms INTEGER NOT NULL, url TEXT NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS builds(id TEXT PRIMARY KEY, title TEXT NOT NULL, stage TEXT NOT NULL, visibility TEXT NOT NULL, user_id TEXT NOT NULL, components_json TEXT NOT NULL, accessories_json TEXT NOT NULL, totals_json TEXT NOT NULL, scene_state_json TEXT NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, guest_id TEXT NOT NULL, refresh_token TEXT NOT NULL, user_agent TEXT NOT NULL, ip TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value INTEGER NOT NULL)")?
+}
+
+fn insert_all(store: Store) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM products".exec()?
+    let _ = sql"DELETE FROM sellers".exec()?
+    let _ = sql"DELETE FROM prices".exec()?
+    let _ = sql"DELETE FROM builds".exec()?
+    let _ = sql"DELETE FROM sessions".exec()?
+    let _ = sql"DELETE FROM meta".exec()?
+
+    for product in store.products {
+        let _ = sql"INSERT INTO products(id, slug, name, brand, category, subcategory, description, image_url, specs, price, mrp) VALUES(${product.id}, ${product.slug}, ${product.name}, ${product.brand}, ${product.category}, ${product.subcategory}, ${product.description}, ${product.image_url}, ${product.specs}, ${product.price}, ${product.mrp})".exec()?
+    }
+    for seller in store.sellers {
+        let _ = sql"INSERT INTO sellers(id, name, domain, seller_type, website, sales_region, free_above, flat_shipping, reliability) VALUES(${seller.id}, ${seller.name}, ${seller.domain}, ${seller.seller_type}, ${seller.website}, ${seller.sales_region}, ${seller.free_above}, ${seller.flat_shipping}, ${seller.reliability})".exec()?
+    }
+    for price in store.prices {
+        let _ = sql"INSERT INTO prices(id, product_id, seller_id, price, original_price, in_stock, scraped_at_ms, url) VALUES(${price.id}, ${price.product_id}, ${price.seller_id}, ${price.price}, ${price.original_price}, ${price.in_stock}, ${price.scraped_at_ms}, ${price.url})".exec()?
+    }
+    for build in store.builds {
+        let components_json = std.json.encode(build.components)
+        let _ = sql"INSERT INTO builds(id, title, stage, visibility, user_id, components_json, accessories_json, totals_json, scene_state_json, created_at_ms, updated_at_ms) VALUES(${build.id}, ${build.title}, ${build.stage}, ${build.visibility}, ${build.user_id}, ${components_json}, ${build.accessories_json}, ${build.totals_json}, ${build.scene_state_json}, ${build.created_at_ms}, ${build.updated_at_ms})".exec()?
+    }
+    for session in store.sessions {
+        let _ = sql"INSERT INTO sessions(id, user_id, guest_id, refresh_token, user_agent, ip, expires_at_ms, created_at_ms, updated_at_ms) VALUES(${session.id}, ${session.user_id}, ${session.guest_id}, ${session.refresh_token}, ${session.user_agent}, ${session.ip}, ${session.expires_at_ms}, ${session.created_at_ms}, ${session.updated_at_ms})".exec()?
+    }
+
+    let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_product"}, ${store.next_product})".exec()?
+    let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_seller"}, ${store.next_seller})".exec()?
+    let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_price"}, ${store.next_price})".exec()?
+    let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_build"}, ${store.next_build})".exec()?
+    let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_session"}, ${store.next_session})".exec()?
+}
+
+// Rewrite every table from the in-memory store, atomically.
+pub fn save_store(store: Store) needs { sql.Db } fails { sql.Error } {
+    ensure_schema()?
+    let _ = sql.tx_write(|mut tx: sql.Tx| -> i64 {
+        provide { sql.InTx(tx.id()) } {
+            insert_all(store)?
+        }
+        1
+    })?
+}
+
+fn meta_value(rows: Vec<MetaRow>, key: str, fallback: u64) -> u64 {
+    for row in rows {
+        if row.key == key {
+            return row.value
+        }
+    }
+    fallback
+}
+
+// Load the store from the database, seeding (and saving) the catalog
+// first when the database has no products yet.
+pub fn load_store(now_ms: u64) -> Store needs { sql.Db } fails { sql.Error } {
+    ensure_schema()?
+    let product_count = sql"SELECT count(*) FROM products".scalar<i64>()?
+    if product_count == 0 {
+        let seeded = seed_store(now_ms)
+        save_store(seeded)?
+        return seeded
+    }
+
+    let products = sql"SELECT id, slug, name, brand, category, subcategory, description, image_url, specs, price, mrp FROM products ORDER BY rowid".query_as<Product>()?
+    let sellers = sql"SELECT id, name, domain, seller_type, website, sales_region, free_above, flat_shipping, reliability FROM sellers ORDER BY rowid".query_as<SellerRecord>()?
+    let prices = sql"SELECT id, product_id, seller_id, price, original_price, in_stock, scraped_at_ms, url FROM prices ORDER BY rowid".query_as<rigverse.core.PriceRecord>()?
+    let build_rows = sql"SELECT id, title, stage, visibility, user_id, components_json, accessories_json, totals_json, scene_state_json, created_at_ms, updated_at_ms FROM builds ORDER BY rowid".query_as<BuildRow>()?
+    let sessions = sql"SELECT id, user_id, guest_id, refresh_token, user_agent, ip, expires_at_ms, created_at_ms, updated_at_ms FROM sessions ORDER BY rowid".query_as<SessionRecord>()?
+    let meta = sql"SELECT key, value FROM meta".query_as<MetaRow>()?
+
+    let builds: Vec<BuildRecord> = []
+    for row in build_rows {
+        builds.push(BuildRecord {
+            id: row.id.clone(),
+            title: row.title.clone(),
+            stage: row.stage.clone(),
+            visibility: row.visibility.clone(),
+            user_id: row.user_id.clone(),
+            components: std.json.decode<Vec<BuildComponent>>(row.components_json) ?? [],
+            accessories_json: row.accessories_json.clone(),
+            totals_json: row.totals_json.clone(),
+            scene_state_json: row.scene_state_json.clone(),
+            created_at_ms: row.created_at_ms,
+            updated_at_ms: row.updated_at_ms,
+        })
+    }
+
+    Store {
+        products: products,
+        sellers: sellers,
+        prices: prices,
+        builds: builds,
+        sessions: sessions,
+        next_product: meta_value(meta, "next_product", 1),
+        next_seller: meta_value(meta, "next_seller", 1),
+        next_price: meta_value(meta, "next_price", 1),
+        next_build: meta_value(meta, "next_build", 1),
+        next_session: meta_value(meta, "next_session", 1),
+    }
+}
+
+test "persistence seeds then reloads mutations" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        let store = load_store(100000000)?
+        assert store.products.len() == 24
+        assert store.sellers.len() == 5
+        assert store.prices.len() == 72
+
+        let created = handle_request(
+            mut store,
+            "POST",
+            "/api/v1/builds",
+            "",
+            "{\"title\":\"Persisted Rig\",\"visibility\":\"PUBLIC\",\"components\":[{\"product_id\":\"amd-ryzen-5-7600\",\"category\":\"CPU\",\"locked\":false,\"hidden\":false}]}",
+            "Bearer rehan",
+            100000000,
+        )
+        assert created.status == 201
+        save_store(store)?
+
+        // Second load reads the database instead of reseeding.
+        let reloaded = load_store(100000001)?
+        assert reloaded.products.len() == 24
+        assert reloaded.builds.len() == 1
+        assert reloaded.builds[0].title == "Persisted Rig"
+        assert reloaded.builds[0].components.len() == 1
+        assert reloaded.next_build == 2
+    }
+}

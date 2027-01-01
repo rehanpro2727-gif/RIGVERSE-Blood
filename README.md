@@ -12,11 +12,12 @@ TypeScript repository is untouched; all rewrite work lands here.
 
 ## Status
 
-Two slices landed, both covered by Blood tests:
+Three slices landed, all covered by Blood tests:
 
 1. **Core logic** — compatibility, pricing, totals.
 2. **Catalog + API** — seeded catalog and a Blood HTTP API mirroring the
-   original Express routes, over an in-memory store.
+   original Express routes.
+3. **Persistence** — SQLite file storage; data survives restarts.
 
 | Blood file | Ported from (original RIGVERSE) | What it does |
 | --- | --- | --- |
@@ -26,7 +27,8 @@ Two slices landed, both covered by Blood tests:
 | `core/totals.blood` | `apps/web/src/lib/totals.ts` | Build totals fold, best-price line split, Indian-format INR |
 | `catalog/catalog.blood` | `apps/api/prisma/schema.prisma`, `apps/web/src/lib/catalog.ts` | Product/seller/build/session records, seeded catalog (24 products, 5 sellers, 72 price records), price snapshots, catalog entries |
 | `api/router.blood` | `apps/api/src/controllers/*`, `apps/api/src/routes/*` | Pure request router: every original route, validation, `{success, data, meta}` envelope |
-| `api/server.blood` | `apps/api/src/app.ts`, `apps/api/src/index.ts` | Blood `http` package adapter, CORS, `$PORT` (default 4000) |
+| `catalog/persistence.blood` | `apps/api/prisma/schema.prisma`, Prisma client | SQLite tables, load/seed on startup, write-through save after mutations |
+| `api/server.blood` | `apps/api/src/app.ts`, `apps/api/src/index.ts` | Blood `http` package adapter, CORS, `$PORT` (default 4000), `$RIGVERSE_DB` (default `rigverse.db`) |
 | `main.blood` | — | Demo entry point running the core end to end |
 
 Seed prices are curated estimates for development, not live prices.
@@ -78,8 +80,11 @@ DELETE /api/v1/sessions/{id}
   (`amd-ryzen-5-7600`, `build-1`) instead of UUIDs.
 - Auth keeps the original stub behaviour (Bearer token value is the
   user id). It is **not** production auth.
-- The store is in memory and reseeds on restart. Persistence is the
-  next slice.
+- Persistence is SQLite (Blood `sql` + `sql.sqlite`) instead of
+  Prisma/Postgres. The API works on an in-memory store loaded from
+  the database at startup; every successful mutation rewrites the
+  tables in one transaction (whole-store sync, not per-row writes).
+  The same query code can move to Postgres later via `sql.pg`.
 
 ## Run it
 
@@ -113,13 +118,16 @@ curl "http://127.0.0.1:4000/api/v1/catalog?category=CPU"
 `PORT=8080 blood run rigverse.app.main` changes the port. The server
 listens on `127.0.0.1` only, like Blood's `http.serve` default.
 
+Data persists in `rigverse.db` in the working directory (created and
+seeded on first boot). Set `RIGVERSE_DB=/path/to/file.db` to put it
+elsewhere. Delete the file to reseed from scratch.
+
 ## Roadmap
 
 1. **Core logic** — compatibility, pricing, totals. ✅
 2. **Catalog + API** — Blood HTTP service for products, sellers, prices,
    builds, sessions. ✅
-3. **Persistence** — replace Prisma/Postgres access from Blood
-   (SQLite/Postgres packages exist in Blood's package catalog)
+3. **Persistence** — SQLite storage replacing Prisma/Postgres. ✅
 4. **Frontend** — Forge / Studio / Showcase panels served by Blood
 5. **3D view** — interactive PC canvas (hardest part; likely a small
    JS/Three.js island first, pure Blood/WASM later)
