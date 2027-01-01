@@ -248,7 +248,7 @@ function renderGrid() {
       + '<div class="specs">' + esc(p.specs) + "</div>"
       + '<div class="price-row"><span class="price">' + inr(p.price) + "</span>"
       + (p.mrp > p.price ? '<span class="mrp">' + inr(p.mrp) + "</span>" : "") + "</div>"
-      + '<div class="seller">Best at <b>' + esc(p.best_seller_name || "—") + "</b> · " + esc(String(p.freshness || "").toLowerCase()) + "</div>"
+      + '<div class="seller">Best at <b>' + esc(p.best_seller_name || "—") + "</b> · estimate</div>"
       + '<button class="pick' + (on ? " on" : "") + '" data-id="' + esc(p.id) + '">' + (on ? "Selected" : "Add to build") + "</button>"
       + "</div>";
   }).join("") : '<div class="empty">No parts match.</div>';
@@ -261,12 +261,13 @@ function renderGrid() {
     };
   });
 }
-function summaryLines() {
+function summaryLines(removable) {
   return CATEGORIES.map(function(c) {
     var p = selected[c];
     if (!p) return '<div class="line"><span class="cat">' + esc(LABELS[c]) + '</span><span class="name" style="color:var(--muted)">Not selected</span></div>';
     return '<div class="line"><span class="cat">' + esc(LABELS[c]) + '</span><span class="name">' + esc(p.name)
-      + '</span><span class="amt">' + inr(p.price) + '</span><button data-remove="' + c + '" title="Remove">×</button></div>';
+      + '</span><span class="amt">' + inr(p.price) + "</span>"
+      + (removable ? '<button data-remove="' + c + '" title="Remove">×</button>' : "") + "</div>";
   }).join("");
 }
 function renderSummary() {
@@ -284,7 +285,7 @@ function renderSummary() {
         }).join("") + "</div>";
   }
   document.getElementById("summary").innerHTML =
-    "<h2>Your build · " + t.count + "/8 parts</h2>" + summaryLines()
+    "<h2>Your build · " + t.count + "/8 parts</h2>" + summaryLines(true)
     + '<div class="totals"><div class="row"><span>MRP total</span><span>' + inr(t.mrp) + "</span></div>"
     + '<div class="row save"><span>You save</span><span>' + inr(t.savings) + "</span></div>"
     + '<div class="row grand"><span>Total</span><span>' + inr(t.total) + "</span></div></div>"

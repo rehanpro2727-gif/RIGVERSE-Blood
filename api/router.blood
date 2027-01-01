@@ -759,7 +759,12 @@ fn list_catalog(store: Store, query: str, now_ms: u64) -> ApiResponse {
 //   GET|POST          /api/v1/sessions
 //   GET|PUT|DELETE    /api/v1/sessions/{id}
 fn check_compat(body: str) -> ApiResponse {
-    let request = std.json.decode<CompatRequest>(body) ?? CompatRequest {}
+    // A malformed body must never read as an empty build that PASSes.
+    let request = try {
+        std.json.decode<CompatRequest>(body)?
+    } catch {
+        _ => return error_json(400, "Invalid compat request body")
+    }
     let specs = build_specs_for(request.components)
     let results = rigverse.core.run_compatibility(specs)
     let issues: Vec<CompatIssue> = []
@@ -1023,4 +1028,7 @@ test "api root serves frontend and compat checks builds" {
     assert bad.status == 200
     assert bad.body.contains("\"overall\":\"FAIL\"")
     assert bad.body.contains("cpu-mb-socket")
+
+    let malformed = handle_request(mut store, "POST", "/api/v1/compat", "", "not json", "", 100000000)
+    assert malformed.status == 400
 }

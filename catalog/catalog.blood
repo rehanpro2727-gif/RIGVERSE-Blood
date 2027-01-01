@@ -49,8 +49,8 @@ pub struct SellerRecord {
 pub struct BuildComponent {
     pub product_id: str,
     pub category: str,
-    pub locked: bool,
-    pub hidden: bool,
+    pub locked: bool = false,
+    pub hidden: bool = false,
 }
 
 @derive(std.Json, Eq, Show)
@@ -246,6 +246,8 @@ pub fn core_sellers(store: Store) -> Vec<rigverse.core.Seller> {
 // Seed price records for every product at the three PC stores.
 // Prices are estimates derived from the seed price with small
 // per-store variation, mirroring the original demo snapshots.
+// They were never scraped, so scraped_at_ms is 0: freshness reads
+// UNKNOWN, never LIVE. Estimates must not pose as live prices.
 pub fn seed_store(now_ms: u64) -> Store {
     let products = seed_products()
     let prices: Vec<rigverse.core.PriceRecord> = []
@@ -253,7 +255,7 @@ pub fn seed_store(now_ms: u64) -> Store {
     let index: u64 = 0
 
     for product in products {
-        let scraped_at = if now_ms > 3600000 { now_ms - 3600000 } else { now_ms }
+        let scraped_at: u64 = 0
         prices.push(rigverse.core.PriceRecord {
             id: "price-${next_price}",
             product_id: product.id.clone(),
@@ -427,15 +429,16 @@ test "catalog seed has sellers products and prices" {
 }
 
 test "catalog snapshot picks best landed price" {
-    let store = seed_store(100000000)
-    let snapshot = snapshot_for_product(store, "amd-ryzen-5-7600", 100000000)
+    let store = seed_store(1798769000000)
+    let snapshot = snapshot_for_product(store, "amd-ryzen-5-7600", 1798769000000)
     assert snapshot.is_some()
     if snapshot is .Some(found) {
         assert found.best_seller_id == "mdcomputers"
         assert found.best_price == 18000
-        assert found.freshness == rigverse.core.Freshness.Live
+        assert found.freshness == rigverse.core.Freshness.Unknown
     }
-    let entries = catalog_entries(store, 100000000)
+    let entries = catalog_entries(store, 1798769000000)
     assert entries.len() == 24
     assert entries[0].best_seller_name == "MDComputers"
+    assert entries[0].freshness == "UNKNOWN"
 }
