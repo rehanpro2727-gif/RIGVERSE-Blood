@@ -21,118 +21,180 @@ pub fn render_app() -> str {
 <title>RIGVERSE — PC Forge</title>
 <style>
   :root {
-    --bg: #0b0e13; --panel: #12161d; --panel2: #171c25; --line: #232a35;
-    --text: #e8ecf1; --muted: #8b95a5; --accent: #f5b544; --accent-ink: #1a1405;
-    --ok: #4ade80; --warn: #fbbf24; --bad: #fb7185;
+    --bg: #08090c; --panel: #101218; --panel2: #161a23; --panel3: #1c212e;
+    --line: #232936; --line2: #2e3648;
+    --text: #f2f4f8; --muted: #98a2b5; --faint: #646e82;
+    --accent: #f5b544; --accent-ink: #191204; --accent-dim: rgba(245,181,68,.12);
+    --ok: #3ddc84; --warn: #fbbf24; --bad: #fb7185;
+    --radius: 16px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 15px; }
-  header { display: flex; align-items: center; gap: 28px; padding: 16px 28px;
-    border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
-  .brand { font-size: 20px; font-weight: 800; letter-spacing: 4px; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; color: var(--text); font-size: 15px; line-height: 1.5;
+    font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(1100px 520px at 78% -120px, rgba(245,181,68,.10), transparent 62%),
+      radial-gradient(900px 500px at -10% 10%, rgba(56,89,199,.12), transparent 60%),
+      var(--bg);
+    -webkit-font-smoothing: antialiased; }
+  ::selection { background: var(--accent); color: var(--accent-ink); }
+  header { display: flex; align-items: center; gap: 34px; padding: 0 32px; height: 68px;
+    border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20;
+    background: rgba(8,9,12,.82); backdrop-filter: blur(14px); }
+  .brand { font-size: 19px; font-weight: 900; letter-spacing: 5px; }
   .brand span { color: var(--accent); }
-  nav { display: flex; gap: 6px; }
-  nav button { background: none; border: 1px solid transparent; color: var(--muted);
-    padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 13px;
-    letter-spacing: 2px; text-transform: uppercase; font-weight: 600; }
-  nav button.active { color: var(--text); border-color: var(--line); background: var(--panel); }
+  nav { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line);
+    padding: 4px; border-radius: 999px; }
+  nav button { background: none; border: none; color: var(--muted); padding: 8px 20px;
+    border-radius: 999px; cursor: pointer; font-size: 12px; letter-spacing: 2px;
+    text-transform: uppercase; font-weight: 700; transition: all .18s; }
+  nav button:hover { color: var(--text); }
+  nav button.active { color: var(--accent-ink); background: var(--accent); }
   .head-total { margin-left: auto; text-align: right; }
-  .head-total .label { font-size: 11px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
-  .head-total .value { font-size: 20px; font-weight: 700; color: var(--accent); }
-  main { max-width: 1280px; margin: 0 auto; padding: 24px 28px 64px; }
-  h1 { font-size: 26px; letter-spacing: 3px; margin: 8px 0 4px; text-transform: uppercase; }
-  .sub { color: var(--muted); margin: 0 0 22px; }
-  .forge { display: grid; grid-template-columns: 190px 1fr 320px; gap: 20px; align-items: start; }
-  .rail, .summary, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .head-total .label { font-size: 10px; letter-spacing: 3px; color: var(--faint); text-transform: uppercase; }
+  .head-total .value { font-size: 22px; font-weight: 800; color: var(--accent);
+    font-variant-numeric: tabular-nums; line-height: 1.1; }
+  main { max-width: 1360px; margin: 0 auto; padding: 34px 32px 72px; }
+  h1 { font-size: 40px; font-weight: 900; letter-spacing: -1px; margin: 0 0 6px; line-height: 1.05; }
+  h1 .thin { color: var(--faint); font-weight: 300; }
+  .sub { color: var(--muted); margin: 0 0 28px; font-size: 15px; max-width: 640px; }
+  .forge { display: grid; grid-template-columns: 204px 1fr 336px; gap: 22px; align-items: start; }
+  .rail, .summary, .card, .panel { background: linear-gradient(180deg, var(--panel2), var(--panel));
+    border: 1px solid var(--line); border-radius: var(--radius); }
   .rail { padding: 10px; position: sticky; top: 92px; }
   .rail button { display: flex; justify-content: space-between; align-items: center; width: 100%;
-    background: none; border: none; color: var(--muted); padding: 10px 12px; border-radius: 8px;
-    cursor: pointer; font-size: 14px; text-align: left; }
-  .rail button.active { background: var(--panel2); color: var(--text); }
-  .rail .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
-  .rail .dot.on { background: var(--ok); }
-  .scene-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    margin-bottom: 16px; overflow: hidden; }
-  #scene { width: 100%; height: 330px; display: block; cursor: grab; touch-action: none; }
+    background: none; border: none; color: var(--muted); padding: 11px 13px; border-radius: 10px;
+    cursor: pointer; font-size: 14px; font-weight: 600; text-align: left; transition: all .15s; }
+  .rail button:hover { color: var(--text); background: var(--panel3); }
+  .rail button.active { background: var(--accent-dim); color: var(--accent); }
+  .rail .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line2); flex: none; }
+  .rail .dot.on { background: var(--ok); box-shadow: 0 0 8px rgba(61,220,132,.8); }
+  .scene-wrap { border: 1px solid var(--line); border-radius: 20px; margin-bottom: 18px;
+    overflow: hidden; background:
+      radial-gradient(720px 340px at 50% 0%, rgba(245,181,68,.14), transparent 65%),
+      linear-gradient(180deg, #141926, #0b0e15); }
+  #scene { width: 100%; height: 440px; display: block; cursor: grab; touch-action: none; }
   #scene:active { cursor: grabbing; }
-  .scene-legend { padding: 10px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
-  .preset { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    padding: 14px; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
-  .preset:hover { border-color: var(--accent); }
+  .scene-legend { padding: 12px 18px; border-top: 1px solid var(--line); color: var(--muted);
+    font-size: 13px; background: rgba(0,0,0,.25); }
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+  .preset { text-align: left; border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 18px; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 5px;
+    background: linear-gradient(160deg, var(--panel3), var(--panel)); transition: all .18s; }
+  .preset:hover { border-color: var(--accent); transform: translateY(-2px);
+    box-shadow: 0 14px 34px rgba(0,0,0,.45); }
+  .preset b { font-size: 17px; letter-spacing: -.2px; }
   .preset span { color: var(--muted); font-size: 13px; }
-  .preset .preset-total { color: var(--accent); font-weight: 800; font-size: 16px; }
-  .chip { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2);
-    color: var(--muted); cursor: pointer; font-size: 12px; margin: 0 6px 6px 0; }
-  .chip.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 700; }
-  .search { width: 100%; padding: 11px 14px; margin-bottom: 16px; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 10px; color: var(--text); font-size: 14px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
-  .card { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
-  .card.selected { border-color: var(--accent); }
-  .card .brand-line { font-size: 11px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
-  .card h3 { margin: 0; font-size: 16px; line-height: 1.35; }
+  .preset .preset-total { color: var(--accent); font-weight: 800; font-size: 20px;
+    font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .chip { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--muted); cursor: pointer; font-size: 12px;
+    font-weight: 600; margin: 0 6px 6px 0; transition: all .15s; }
+  .chip:hover { color: var(--text); border-color: var(--line2); }
+  .chip.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 800; }
+  .search { width: 100%; padding: 14px 18px; margin-bottom: 18px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 12px; color: var(--text); font-size: 15px;
+    outline: none; transition: border-color .15s; }
+  .search:focus { border-color: var(--accent); }
+  .search::placeholder { color: var(--faint); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(262px, 1fr)); gap: 16px; }
+  .card { padding: 20px; display: flex; flex-direction: column; gap: 7px; transition: all .18s; }
+  .card:hover { border-color: var(--line2); transform: translateY(-2px);
+    box-shadow: 0 16px 36px rgba(0,0,0,.45); }
+  .card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 16px 36px rgba(0,0,0,.45); }
+  .card .brand-line { font-size: 11px; letter-spacing: 3px; color: var(--accent);
+    text-transform: uppercase; font-weight: 700; }
+  .card h3 { margin: 0; font-size: 17px; line-height: 1.35; letter-spacing: -.2px; }
   .card .specs { color: var(--muted); font-size: 13px; }
-  .card .price-row { margin-top: auto; padding-top: 10px; display: flex; align-items: baseline; gap: 8px; }
-  .card .price { font-size: 19px; font-weight: 700; }
-  .card .mrp { color: var(--muted); text-decoration: line-through; font-size: 13px; }
+  .card .price-row { margin-top: auto; padding-top: 14px; display: flex; align-items: baseline; gap: 9px;
+    border-top: 1px solid var(--line); }
+  .card .price { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .card .mrp { color: var(--faint); text-decoration: line-through; font-size: 13px; }
   .card .seller { font-size: 12px; color: var(--muted); }
-  .card .seller b { color: var(--ok); font-weight: 600; }
-  .pick { margin-top: 10px; padding: 9px; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
+  .card .seller b { color: var(--ok); font-weight: 700; }
+  .pick { margin-top: 12px; padding: 11px; border-radius: 10px; border: 1px solid var(--line2);
+    background: var(--panel3); color: var(--text); cursor: pointer; font-weight: 700;
+    letter-spacing: .4px; transition: all .15s; }
+  .pick:hover { border-color: var(--accent); color: var(--accent); }
   .pick.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .summary { padding: 18px; position: sticky; top: 92px; }
-  .summary h2 { margin: 0 0 14px; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
-  .line { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .line .cat { color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: 1px; padding-top: 2px; }
-  .line .name { flex: 1; }
-  .line .amt { font-weight: 600; white-space: nowrap; }
-  .line button { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 2px; }
-  .totals { margin-top: 14px; font-size: 14px; }
-  .totals .row { display: flex; justify-content: space-between; padding: 3px 0; color: var(--muted); }
-  .totals .row.grand { color: var(--text); font-size: 19px; font-weight: 800; padding-top: 8px; }
-  .totals .save { color: var(--ok); }
-  .budget { margin-top: 14px; }
-  .budget label { font-size: 11px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
-  .budget input { width: 110px; float: right; background: var(--panel2); border: 1px solid var(--line);
-    color: var(--text); border-radius: 6px; padding: 4px 8px; text-align: right; }
-  .bar { height: 6px; background: var(--panel2); border-radius: 3px; margin-top: 10px; overflow: hidden; clear: both; }
-  .bar div { height: 100%; background: var(--accent); }
+  .summary { padding: 22px; position: sticky; top: 92px; }
+  .summary h2, .panel h2 { margin: 0 0 16px; font-size: 12px; letter-spacing: 3px;
+    text-transform: uppercase; color: var(--faint); font-weight: 800; }
+  .line { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0;
+    border-bottom: 1px solid var(--line); font-size: 13px; align-items: baseline; }
+  .line .cat { color: var(--faint); text-transform: uppercase; font-size: 10px;
+    letter-spacing: 1.5px; font-weight: 700; min-width: 74px; }
+  .line .name { flex: 1; color: var(--text); }
+  .line .amt { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .line button { background: none; border: none; color: var(--faint); cursor: pointer;
+    padding: 0 2px; font-size: 15px; }
+  .line button:hover { color: var(--bad); }
+  .totals { margin-top: 16px; font-size: 14px; }
+  .totals .row { display: flex; justify-content: space-between; padding: 4px 0; color: var(--muted);
+    font-variant-numeric: tabular-nums; }
+  .totals .row.grand { color: var(--text); font-size: 24px; font-weight: 900; padding-top: 10px;
+    border-top: 1px solid var(--line2); margin-top: 6px; }
+  .totals .save { color: var(--ok); font-weight: 700; }
+  .budget { margin-top: 18px; }
+  .budget label { font-size: 11px; letter-spacing: 2px; color: var(--faint);
+    text-transform: uppercase; font-weight: 700; }
+  .budget input { width: 116px; float: right; background: var(--panel3); border: 1px solid var(--line);
+    color: var(--text); border-radius: 8px; padding: 6px 10px; text-align: right; outline: none;
+    font-variant-numeric: tabular-nums; }
+  .budget input:focus { border-color: var(--accent); }
+  .bar { height: 7px; background: var(--panel3); border-radius: 4px; margin-top: 12px;
+    overflow: hidden; clear: both; }
+  .bar div { height: 100%; background: linear-gradient(90deg, #d98a1f, var(--accent));
+    border-radius: 4px; transition: width .3s; }
   .bar div.over { background: var(--bad); }
-  .compat { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
-  .compat .verdict { font-weight: 800; letter-spacing: 1px; }
-  .compat .verdict.PASS { color: var(--ok); } .compat .verdict.WARN { color: var(--warn); } .compat .verdict.FAIL { color: var(--bad); }
-  .compat .meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .issue { font-size: 13px; margin-top: 10px; padding: 10px; background: var(--panel2); border-radius: 8px; }
+  .compat { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+  .compat .verdict { font-weight: 900; letter-spacing: 1.5px; font-size: 16px; }
+  .compat .verdict.PASS { color: var(--ok); } .compat .verdict.WARN { color: var(--warn); }
+  .compat .verdict.FAIL { color: var(--bad); }
+  .compat .meta { color: var(--muted); font-size: 13px; margin-top: 5px; }
+  .issue { font-size: 13px; margin-top: 10px; padding: 12px; background: rgba(251,113,133,.08);
+    border: 1px solid rgba(251,113,133,.25); border-radius: 10px; }
+  .issue.warn { background: rgba(251,191,36,.08); border-color: rgba(251,191,36,.25); }
   .issue b { color: var(--bad); } .issue.warn b { color: var(--warn); }
   .issue .fix { color: var(--muted); margin-top: 3px; }
-  .cta { width: 100%; margin-top: 18px; padding: 12px; border: none; border-radius: 9px;
-    background: var(--accent); color: var(--accent-ink); font-weight: 800; letter-spacing: 1px; cursor: pointer; }
-  .cta:disabled { opacity: .45; cursor: default; }
-  .ghost { width: 100%; margin-top: 8px; padding: 11px; border-radius: 9px; border: 1px solid var(--line);
-    background: none; color: var(--text); cursor: pointer; font-weight: 600; }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
-  .panel h2 { margin: 0 0 14px; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
-  .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; letter-spacing: 1px; text-transform: uppercase; }
-  .field input, .field select { width: 100%; padding: 10px 12px; background: var(--panel2);
-    border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
-  .build-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; background: var(--panel2); }
-  .build-card h3 { margin: 0 0 4px; font-size: 15px; }
+  .cta { width: 100%; margin-top: 20px; padding: 14px; border: none; border-radius: 12px;
+    background: var(--accent); color: var(--accent-ink); font-weight: 900; letter-spacing: 1px;
+    cursor: pointer; font-size: 14px; transition: all .15s; }
+  .cta:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  .cta:disabled { opacity: .45; cursor: default; transform: none; }
+  .ghost { width: 100%; margin-top: 9px; padding: 12px; border-radius: 12px;
+    border: 1px solid var(--line2); background: none; color: var(--text); cursor: pointer;
+    font-weight: 700; transition: all .15s; }
+  .ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: start; }
+  .panel { padding: 24px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 11px; color: var(--faint); margin-bottom: 6px;
+    letter-spacing: 2px; text-transform: uppercase; font-weight: 700; }
+  .field input, .field select { width: 100%; padding: 12px 14px; background: var(--panel3);
+    border: 1px solid var(--line); border-radius: 10px; color: var(--text); outline: none; }
+  .field input:focus, .field select:focus { border-color: var(--accent); }
+  .build-card { border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+    margin-bottom: 12px; background: var(--panel2); transition: border-color .15s; }
+  .build-card:hover { border-color: var(--line2); }
+  .build-card h3 { margin: 0 0 5px; font-size: 16px; }
   .build-card .meta { color: var(--muted); font-size: 13px; }
-  .build-card .actions { margin-top: 10px; display: flex; gap: 8px; }
-  .build-card .actions button { padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--text); cursor: pointer; font-weight: 600; }
-  .empty { color: var(--muted); padding: 18px 0; }
-  .note { color: var(--muted); font-size: 12px; margin-top: 26px; }
-  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--panel2);
-    border: 1px solid var(--line); color: var(--text); padding: 11px 20px; border-radius: 10px; display: none; z-index: 9; }
+  .build-card .actions { margin-top: 12px; display: flex; gap: 8px; }
+  .build-card .actions button { padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line2);
+    background: var(--panel); color: var(--text); cursor: pointer; font-weight: 700; }
+  .build-card .actions button:hover { border-color: var(--accent); color: var(--accent); }
+  .empty { color: var(--faint); padding: 22px 0; }
+  .note { color: var(--faint); font-size: 12px; margin-top: 30px; }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: var(--panel3); border: 1px solid var(--line2); color: var(--text);
+    padding: 13px 24px; border-radius: 999px; display: none; z-index: 30; font-weight: 600;
+    box-shadow: 0 18px 44px rgba(0,0,0,.55); }
   @media (max-width: 980px) {
     .forge { grid-template-columns: 1fr; } .cols { grid-template-columns: 1fr; }
+    .presets { grid-template-columns: 1fr; }
     .rail { position: static; display: flex; flex-wrap: wrap; } .rail button { width: auto; }
-    .summary { position: static; } header { flex-wrap: wrap; }
+    .summary { position: static; } header { flex-wrap: wrap; height: auto; padding: 14px 20px; }
+    main { padding: 24px 18px 56px; } h1 { font-size: 32px; } #scene { height: 340px; }
   }
 </style>
 </head>
@@ -151,7 +213,7 @@ pub fn render_app() -> str {
 </header>
 <main>
   <section id="view-forge">
-    <h1>PC Forge</h1>
+    <h1>PC Forge <span class="thin">/ build your rig</span></h1>
     <p class="sub">Pick one part per category. Compatibility and totals update live from the Blood core.</p>
     <div class="forge">
       <div class="rail" id="rail"></div>
@@ -173,7 +235,7 @@ pub fn render_app() -> str {
     </div>
   </section>
   <section id="view-studio" hidden>
-    <h1>Studio</h1>
+    <h1>Studio <span class="thin">/ your library</span></h1>
     <p class="sub">Save this build to your library, or load one back into the Forge.</p>
     <div class="cols">
       <div class="panel">
@@ -210,7 +272,7 @@ pub fn render_app() -> str {
     </div>
   </section>
   <section id="view-showcase" hidden>
-    <h1>Showcase</h1>
+    <h1>Showcase <span class="thin">/ show it off</span></h1>
     <p class="sub">Your current build card, plus public builds from the community library.</p>
     <div class="cols">
       <div class="panel">
@@ -467,11 +529,11 @@ document.getElementById("copy-btn").onclick = function() {
   navigator.clipboard.writeText(["RIGVERSE build"].concat(lines).join(String.fromCharCode(10))).then(function() { toast("Summary copied"); });
 };
 
-// Procedural 3D PC view (Canvas2D painter, no dependencies).
-// Parts appear in the case as they are selected in the Forge.
-// Drag to orbit, scroll to zoom. This is a stylized build preview,
-// not manufacturer 3D models.
-var scene = { yaw: -0.65, pitch: 0.42, zoom: 1, dragging: false, auto: true, lx: 0, ly: 0 };
+// Procedural 3D PC view v2 (Canvas2D painter, no dependencies).
+// Detailed stylized build preview: glass case, RGB fans, fin stacks,
+// cables and lighting. Parts appear as they are selected in the Forge.
+// Drag to orbit, scroll to zoom.
+var scene = { yaw: -0.62, pitch: 0.38, zoom: 1.06, dragging: false, auto: true, lx: 0, ly: 0 };
 
 function shade(hex, f) {
   var n = parseInt(hex.slice(1), 16);
@@ -480,6 +542,10 @@ function shade(hex, f) {
   var b = Math.min(255, Math.round((n & 255) * f));
   return "rgb(" + r + "," + g + "," + b + ")";
 }
+function rgbHue(time, offset) {
+  var h = (time * 0.02 + offset) % 360;
+  return "hsl(" + h + ",95%,62%)";
+}
 function project(p, w, h) {
   var cy = Math.cos(scene.yaw), sy = Math.sin(scene.yaw);
   var cp = Math.cos(scene.pitch), sp = Math.sin(scene.pitch);
@@ -487,13 +553,13 @@ function project(p, w, h) {
   var z = p[0] * sy + p[2] * cy;
   var y = p[1] * cp - z * sp;
   z = p[1] * sp + z * cp;
-  var s = Math.min(w, h) * 0.92 * scene.zoom / (1 + z * 0.16);
-  return [w / 2 + x * s, h / 2 - y * s, z];
+  var s = Math.min(w, h) * 0.94 * scene.zoom / (1 + z * 0.15);
+  return [w / 2 + x * s, h / 2 - y * s + h * 0.02, z];
 }
 var FACES = [
-  { idx: [0,1,2,3], f: 0.55 }, { idx: [5,4,7,6], f: 0.95 },
-  { idx: [4,0,3,7], f: 0.72 }, { idx: [1,5,6,2], f: 0.82 },
-  { idx: [3,2,6,7], f: 1.0 },  { idx: [4,5,1,0], f: 0.42 }
+  { idx: [0,1,2,3], f: 0.5 }, { idx: [5,4,7,6], f: 1.0 },
+  { idx: [4,0,3,7], f: 0.7 }, { idx: [1,5,6,2], f: 0.85 },
+  { idx: [3,2,6,7], f: 1.08 }, { idx: [4,5,1,0], f: 0.38 }
 ];
 function boxPolys(cx, cy, cz, sx, sy, sz, color, alpha) {
   var x0 = cx - sx/2, x1 = cx + sx/2, y0 = cy - sy/2, y1 = cy + sy/2, z0 = cz - sz/2, z1 = cz + sz/2;
@@ -501,6 +567,45 @@ function boxPolys(cx, cy, cz, sx, sy, sz, color, alpha) {
   return FACES.map(function(face) {
     return { pts: face.idx.map(function(i) { return v[i]; }), color: shade(color, face.f), alpha: alpha == null ? 1 : alpha };
   });
+}
+function drawFan(ctx, w, h, center3d, radius3d, time, fi, lit) {
+  var center = project(center3d, w, h);
+  var edge = project([center3d[0], center3d[1] + radius3d, center3d[2]], w, h);
+  var radius = Math.abs(center[1] - edge[1]);
+  if (radius < 3) return;
+  ctx.save();
+  if (lit) { ctx.shadowColor = rgbHue(time, fi * 70); ctx.shadowBlur = 16; }
+  ctx.beginPath(); ctx.arc(center[0], center[1], radius, 0, Math.PI * 2);
+  ctx.strokeStyle = lit ? rgbHue(time, fi * 70) : "rgba(90,102,122,0.35)";
+  ctx.lineWidth = Math.max(2, radius * 0.1); ctx.stroke();
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(center[0], center[1], radius * 0.86, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(10,12,16,0.55)"; ctx.fill();
+  var spin = lit ? time * 0.014 + fi * 1.7 : 0.6;
+  for (var b = 0; b < 9; b++) {
+    var a = spin + b * Math.PI * 2 / 9;
+    ctx.beginPath();
+    ctx.moveTo(center[0] + Math.cos(a) * radius * 0.2, center[1] + Math.sin(a) * radius * 0.2);
+    ctx.quadraticCurveTo(
+      center[0] + Math.cos(a + 0.55) * radius * 0.62, center[1] + Math.sin(a + 0.55) * radius * 0.62,
+      center[0] + Math.cos(a + 0.95) * radius * 0.84, center[1] + Math.sin(a + 0.95) * radius * 0.84);
+    ctx.strokeStyle = lit ? "rgba(200,212,230,0.8)" : "rgba(140,152,172,0.25)";
+    ctx.lineWidth = Math.max(2, radius * 0.13); ctx.lineCap = "round"; ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(center[0], center[1], radius * 0.2, 0, Math.PI * 2);
+  ctx.fillStyle = lit ? "#232a38" : "rgba(60,70,88,0.5)"; ctx.fill();
+  ctx.strokeStyle = lit ? rgbHue(time, fi * 70 + 180) : "rgba(90,102,122,0.3)";
+  ctx.lineWidth = 1.5; ctx.stroke();
+}
+function drawCable(ctx, w, h, pts, color, width) {
+  var p = pts.map(function(pt) { return project(pt, w, h); });
+  ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
+  for (var i = 1; i < p.length - 1; i++) {
+    var mx = (p[i][0] + p[i+1][0]) / 2, my = (p[i][1] + p[i+1][1]) / 2;
+    ctx.quadraticCurveTo(p[i][0], p[i][1], mx, my);
+  }
+  ctx.lineTo(p[p.length-1][0], p[p.length-1][1]);
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.stroke();
 }
 function drawScene(time) {
   var canvas = document.getElementById("scene");
@@ -511,52 +616,78 @@ function drawScene(time) {
   var ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  if (scene.auto && !scene.dragging) scene.yaw += 0.0035;
+  if (scene.auto && !scene.dragging) scene.yaw += 0.0032;
 
+  var has = function(c) { return !!selected[c]; };
+  var ghost = 0.1;
   var polys = [];
   function add(list) { list.forEach(function(p) { polys.push(p); }); }
-  var has = function(c) { return !!selected[c]; };
-  var ghost = 0.13;
 
-  // Floor grid
-  for (var i = -3; i <= 3; i++) {
-    add([{ pts: [[i*0.35,-1.02,-1.05],[i*0.35,-1.02,1.05]], color: "#1c232e", alpha: 1, line: true }]);
-    add([{ pts: [[-1.05,-1.02,i*0.35],[1.05,-1.02,i*0.35]], color: "#1c232e", alpha: 1, line: true }]);
+  // Floor shadow + grid
+  var shadowC = project([0, -1.04, 0], w, h);
+  var shadowE = project([0.95, -1.04, 0], w, h);
+  ctx.save();
+  ctx.translate(shadowC[0], shadowC[1]);
+  ctx.scale(1, 0.24);
+  var grad = ctx.createRadialGradient(0, 0, 10, 0, 0, Math.abs(shadowE[0] - shadowC[0]));
+  grad.addColorStop(0, "rgba(0,0,0,0.62)"); grad.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.beginPath(); ctx.arc(0, 0, Math.abs(shadowE[0] - shadowC[0]), 0, Math.PI * 2);
+  ctx.fillStyle = grad; ctx.fill(); ctx.restore();
+  for (var i = -4; i <= 4; i++) {
+    add([{ pts: [[i*0.32,-1.03,-1.15],[i*0.32,-1.03,1.15]], color: "rgba(70,84,108,0.35)", alpha: 1, line: true }]);
+    add([{ pts: [[-1.15,-1.03,i*0.32],[1.15,-1.03,i*0.32]], color: "rgba(70,84,108,0.35)", alpha: 1, line: true }]);
   }
-  // Case shell: back, top, bottom, front frame, glass side hint
-  add(boxPolys(0, 0, -0.42, 1.5, 1.95, 0.06, "#151a21", has("CASE") ? 1 : ghost));
-  add(boxPolys(0, 0.98, 0, 1.5, 0.06, 0.9, "#232a35", has("CASE") ? 1 : ghost));
-  add(boxPolys(0, -0.98, 0, 1.5, 0.06, 0.9, "#1a2029", has("CASE") ? 1 : ghost));
-  add(boxPolys(0.75, 0, 0, 0.06, 1.95, 0.9, "#1e242e", has("CASE") ? 0.9 : ghost));
-  add(boxPolys(-0.75, 0, 0, 0.04, 1.95, 0.9, "#2a3442", has("CASE") ? 0.35 : ghost));
-  // Motherboard
-  add(boxPolys(-0.18, 0.18, -0.34, 1.05, 1.35, 0.05, "#243447", has("MOTHERBOARD") ? 1 : ghost));
-  add(boxPolys(-0.55, 0.62, -0.3, 0.34, 0.3, 0.06, "#2e4258", has("MOTHERBOARD") ? 1 : ghost));
-  // CPU cooler: tower or AIO radiator by selected part name
+
+  // Case shell
+  var caseA = has("CASE") ? 1 : ghost;
+  add(boxPolys(0, 0, -0.44, 1.52, 1.98, 0.06, "#141922", caseA));
+  add(boxPolys(0, 1.0, 0, 1.52, 0.07, 0.94, "#2a3242", caseA));
+  add(boxPolys(0, -1.0, 0, 1.52, 0.07, 0.94, "#1b212d", caseA));
+  add(boxPolys(0.76, 0, 0, 0.07, 1.98, 0.94, "#222a38", has("CASE") ? 0.92 : ghost));
+  add(boxPolys(0.76, 0.72, 0.3, 0.09, 0.34, 0.3, "#39445a", caseA));
+  // Motherboard + heatsinks + slots
+  var mbA = has("MOTHERBOARD") ? 1 : ghost;
+  add(boxPolys(-0.16, 0.2, -0.36, 1.08, 1.38, 0.05, "#1d2f45", mbA));
+  add(boxPolys(-0.56, 0.66, -0.3, 0.36, 0.3, 0.1, "#3b4c66", mbA));
+  add(boxPolys(-0.08, 0.78, -0.3, 0.5, 0.16, 0.1, "#46597a", mbA));
+  add(boxPolys(0.28, -0.28, -0.3, 0.34, 0.34, 0.09, "#33465f", mbA));
+  add(boxPolys(-0.1, -0.02, -0.31, 0.95, 0.045, 0.07, "#0f1622", mbA));
+  add(boxPolys(-0.1, -0.42, -0.31, 0.95, 0.045, 0.07, "#0f1622", mbA));
+  add(boxPolys(0.42, 0.62, -0.31, 0.2, 0.5, 0.07, "#28394f", mbA));
+  // Cooler
   var cooler = selected["COOLING"];
   var isAio = cooler && /liquid|aio/i.test(cooler.name + cooler.specs);
   if (isAio) {
-    add(boxPolys(0.05, 0.82, -0.05, 1.05, 0.16, 0.5, "#39424f", 1));
-    add(boxPolys(-0.38, 0.45, -0.2, 0.34, 0.34, 0.22, "#46505e", 1));
+    add(boxPolys(0.02, 0.84, -0.02, 1.12, 0.15, 0.52, "#39445a", 1));
+    add(boxPolys(-0.38, 0.46, -0.18, 0.36, 0.36, 0.24, "#4a5870", 1));
   } else {
-    add(boxPolys(-0.38, 0.45, -0.08, 0.42, 0.62, 0.5, "#8b95a5", has("COOLING") ? 1 : ghost));
-    add(boxPolys(-0.38, 0.45, 0.2, 0.46, 0.58, 0.08, "#39424f", has("COOLING") ? 1 : ghost));
+    var coolA = has("COOLING") ? 1 : ghost;
+    for (var f = 0; f < 7; f++) {
+      add(boxPolys(-0.38, 0.46, -0.24 + f * 0.075, 0.44, 0.64, 0.035, f % 2 ? "#9aa7ba" : "#7e8ca1", coolA));
+    }
+    add(boxPolys(-0.38, 0.46, 0.28, 0.48, 0.6, 0.07, "#2b3446", coolA));
+    add(boxPolys(-0.38, 0.8, 0.02, 0.46, 0.05, 0.56, "#f5b544", has("COOLING") ? 0.9 : ghost));
   }
-  // RAM sticks
+  // RAM with RGB top bars
   for (var r = 0; r < 4; r++) {
     var lit = has("RAM") && r < 2;
-    add(boxPolys(0.12 + r * 0.13, 0.45, -0.22, 0.07, 0.62, 0.3, lit ? "#f5b544" : "#39424f", has("RAM") ? (lit ? 1 : 0.35) : ghost));
+    add(boxPolys(0.14 + r * 0.13, 0.46, -0.22, 0.07, 0.62, 0.3,
+      lit ? "#2e3a4f" : "#39424f", has("RAM") ? (lit ? 1 : 0.32) : ghost));
+    add(boxPolys(0.14 + r * 0.13, 0.79, -0.22, 0.075, 0.045, 0.31,
+      "#f5b544", lit ? 0.95 : ghost));
   }
-  // GPU with fan circles
-  add(boxPolys(-0.05, -0.18, 0.02, 1.25, 0.3, 0.42, "#2b333f", has("GPU") ? 1 : ghost));
-  add(boxPolys(-0.05, -0.18, 0.25, 1.25, 0.3, 0.05, "#f5b544", has("GPU") ? 0.9 : ghost));
-  // PSU shroud + PSU
-  add(boxPolys(0, -0.78, 0, 1.44, 0.34, 0.84, "#171c25", has("CASE") ? 1 : ghost));
-  add(boxPolys(-0.35, -0.78, 0.1, 0.62, 0.3, 0.55, "#39424f", has("PSU") ? 1 : ghost));
-  // Storage
-  add(boxPolys(0.42, -0.45, -0.25, 0.5, 0.09, 0.24, "#4ade80", has("STORAGE") ? 1 : ghost));
-  // Front fans (spinning blades drawn after boxes)
-  var fanCenters = [[0.68, 0.55, 0.18], [0.68, 0.02, 0.18], [0.68, -0.51, 0.18]];
+  // GPU: backplate, shroud, stripe
+  var gpuA = has("GPU") ? 1 : ghost;
+  add(boxPolys(-0.04, -0.16, -0.08, 1.3, 0.34, 0.1, "#232b3a", gpuA));
+  add(boxPolys(-0.04, -0.16, 0.12, 1.3, 0.32, 0.34, "#313c50", gpuA));
+  add(boxPolys(-0.04, 0.02, 0.12, 1.3, 0.05, 0.35, "#f5b544", has("GPU") ? 0.95 : ghost));
+  add(boxPolys(0.58, -0.16, 0.12, 0.08, 0.34, 0.36, "#46597a", gpuA));
+  // PSU shroud + PSU + storage
+  add(boxPolys(0, -0.8, 0, 1.46, 0.36, 0.88, "#161c27", caseA));
+  add(boxPolys(0, -0.61, 0.2, 1.46, 0.03, 0.5, "#2e394e", caseA));
+  add(boxPolys(-0.36, -0.8, 0.12, 0.62, 0.3, 0.56, "#39445a", has("PSU") ? 1 : ghost));
+  add(boxPolys(0.44, -0.44, -0.24, 0.52, 0.08, 0.26, "#2f6b4f", has("STORAGE") ? 1 : ghost));
+  add(boxPolys(0.44, -0.39, -0.24, 0.52, 0.03, 0.27, "#3ddc84", has("STORAGE") ? 0.85 : ghost));
 
   var projected = polys.map(function(p) {
     var pts = p.pts.map(function(pt) { return project(pt, w, h); });
@@ -573,54 +704,107 @@ function drawScene(time) {
       ctx.closePath();
       ctx.globalAlpha = p.alpha;
       ctx.fillStyle = p.color; ctx.fill();
-      ctx.globalAlpha = Math.min(1, p.alpha + 0.25);
-      ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.globalAlpha = Math.min(1, p.alpha + 0.3);
+      ctx.strokeStyle = "rgba(0,0,0,0.4)"; ctx.lineWidth = 1; ctx.stroke();
       ctx.globalAlpha = 1;
     }
   });
 
-  // Fans: hub + rotating blades, projected as circles on the front plane
-  fanCenters.forEach(function(c, fi) {
-    var center = project(c, w, h);
-    var edge = project([c[0], c[1] + 0.21, c[2]], w, h);
-    var radius = Math.abs(center[1] - edge[1]);
-    ctx.beginPath(); ctx.arc(center[0], center[1], radius, 0, Math.PI * 2);
-    ctx.strokeStyle = has("CASE") ? "#39424f" : "rgba(57,66,79,0.3)"; ctx.lineWidth = 2; ctx.stroke();
-    var spin = has("CASE") ? time * 0.012 + fi : 0.6;
-    for (var b = 0; b < 7; b++) {
-      var a = spin + b * Math.PI * 2 / 7;
-      ctx.beginPath();
-      ctx.moveTo(center[0], center[1]);
-      ctx.lineTo(center[0] + Math.cos(a) * radius * 0.92, center[1] + Math.sin(a) * radius * 0.92);
-      ctx.strokeStyle = has("CASE") ? "rgba(139,149,165,0.75)" : "rgba(139,149,165,0.18)";
-      ctx.lineWidth = 3; ctx.stroke();
-    }
-    ctx.beginPath(); ctx.arc(center[0], center[1], radius * 0.22, 0, Math.PI * 2);
-    ctx.fillStyle = has("CASE") ? "#f5b544" : "rgba(245,181,68,0.25)"; ctx.fill();
-  });
+  // Cables
+  if (has("GPU") && has("PSU")) {
+    drawCable(ctx, w, h, [[0.34,-0.02,0.18],[0.52,-0.3,0.3],[0.4,-0.62,0.3],[0.05,-0.78,0.3]], "rgba(20,24,32,0.95)", 7);
+    drawCable(ctx, w, h, [[0.34,-0.02,0.18],[0.52,-0.3,0.3],[0.4,-0.62,0.3],[0.05,-0.78,0.3]], "rgba(245,181,68,0.55)", 2);
+  }
+  if (has("MOTHERBOARD") && has("PSU")) {
+    drawCable(ctx, w, h, [[0.42,0.35,-0.18],[0.62,0.05,0.05],[0.55,-0.5,0.2],[0.1,-0.8,0.3]], "rgba(20,24,32,0.9)", 9);
+  }
+  if (isAio) {
+    drawCable(ctx, w, h, [[-0.3,0.6,-0.1],[-0.05,0.78,0.05],[0.3,0.82,0.05]], "rgba(16,20,28,0.95)", 8);
+    drawCable(ctx, w, h, [[-0.44,0.58,-0.1],[-0.2,0.74,0.02],[0.18,0.8,0.02]], "rgba(16,20,28,0.95)", 8);
+  }
+
+  // Fans: front intake x3, GPU x3, cooler / AIO
+  drawFan(ctx, w, h, [0.7, 0.56, 0.2], 0.22, time, 0, has("CASE"));
+  drawFan(ctx, w, h, [0.7, 0.03, 0.2], 0.22, time, 1, has("CASE"));
+  drawFan(ctx, w, h, [0.7, -0.5, 0.2], 0.22, time, 2, has("CASE"));
+  if (has("GPU")) {
+    drawFan(ctx, w, h, [-0.44, -0.16, 0.31], 0.13, time, 3, true);
+    drawFan(ctx, w, h, [-0.04, -0.16, 0.31], 0.13, time, 4, true);
+    drawFan(ctx, w, h, [0.36, -0.16, 0.31], 0.13, time, 5, true);
+  }
+  if (isAio) {
+    drawFan(ctx, w, h, [-0.24, 0.84, 0.26], 0.15, time, 6, true);
+    drawFan(ctx, w, h, [0.28, 0.84, 0.26], 0.15, time, 7, true);
+    var pump = project([-0.38, 0.46, -0.04], w, h);
+    ctx.save(); ctx.shadowColor = rgbHue(time, 40); ctx.shadowBlur = 18;
+    ctx.beginPath(); ctx.arc(pump[0], pump[1], 13, 0, Math.PI * 2);
+    ctx.strokeStyle = rgbHue(time, 40); ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+  } else if (has("COOLING")) {
+    drawFan(ctx, w, h, [-0.38, 0.46, 0.33], 0.24, time, 6, true);
+  }
+
+  // Glass side panel + reflection
+  var glass = [[-0.76,-0.98,-0.47],[-0.76,-0.98,0.47],[-0.76,0.98,0.47],[-0.76,0.98,-0.47]]
+    .map(function(pt) { return project(pt, w, h); });
+  ctx.beginPath();
+  glass.forEach(function(q, i) { if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]); });
+  ctx.closePath();
+  ctx.fillStyle = has("CASE") ? "rgba(150,190,235,0.07)" : "rgba(150,190,235,0.03)";
+  ctx.fill();
+  ctx.strokeStyle = has("CASE") ? "rgba(170,200,240,0.4)" : "rgba(170,200,240,0.15)";
+  ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.save(); ctx.clip();
+  ctx.beginPath();
+  var gx = Math.min(glass[0][0], glass[1][0], glass[2][0], glass[3][0]);
+  var gy = Math.min(glass[0][1], glass[1][1], glass[2][1], glass[3][1]);
+  ctx.moveTo(gx + 30, gy + h);
+  ctx.lineTo(gx + 190, gy - 40);
+  ctx.lineTo(gx + 280, gy - 40);
+  ctx.lineTo(gx + 120, gy + h);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255,255,255,0.05)"; ctx.fill();
+  ctx.restore();
+
+  // Power LED + shroud branding
+  if (has("CASE")) {
+    var led = project([0.78, 0.9, 0.42], w, h);
+    ctx.save(); ctx.shadowColor = "#3ddc84"; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(led[0], led[1], 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#3ddc84"; ctx.fill(); ctx.restore();
+    var brand = project([-0.42, -0.8, 0.46], w, h);
+    ctx.fillStyle = "rgba(245,181,68,0.85)";
+    ctx.font = "800 13px Inter, sans-serif";
+    ctx.fillText("RIGVERSE", brand[0], brand[1]);
+  }
 
   if (typeof inspectCat !== "undefined" && inspectCat) {
     var regions = {
-      CPU: [-0.38, 0.45, -0.1, 0.55, 0.75, 0.65], GPU: [-0.05, -0.18, 0.05, 1.35, 0.42, 0.55],
-      MOTHERBOARD: [-0.18, 0.18, -0.34, 1.15, 1.45, 0.18], RAM: [0.3, 0.45, -0.22, 0.65, 0.75, 0.42],
-      STORAGE: [0.42, -0.45, -0.25, 0.62, 0.22, 0.36], CASE: [0, 0, 0, 1.62, 2.07, 1.02],
-      PSU: [-0.35, -0.78, 0.1, 0.74, 0.42, 0.67], COOLING: [-0.38, 0.45, 0.05, 0.58, 0.75, 0.72]
+      CPU: [-0.38, 0.46, -0.05, 0.6, 0.8, 0.75], GPU: [-0.04, -0.16, 0.08, 1.42, 0.46, 0.6],
+      MOTHERBOARD: [-0.16, 0.2, -0.36, 1.2, 1.5, 0.2], RAM: [0.34, 0.46, -0.22, 0.68, 0.8, 0.44],
+      STORAGE: [0.44, -0.44, -0.24, 0.64, 0.24, 0.38], CASE: [0, 0, 0, 1.64, 2.1, 1.06],
+      PSU: [-0.36, -0.8, 0.12, 0.76, 0.44, 0.7], COOLING: [-0.38, 0.46, 0.05, 0.62, 0.8, 0.8]
     };
     var rg = regions[inspectCat];
     if (rg) {
-      boxPolys(rg[0], rg[1], rg[2], rg[3], rg[4], rg[5], "#f5b544", 0.16).forEach(function(poly) {
+      boxPolys(rg[0], rg[1], rg[2], rg[3], rg[4], rg[5], "#f5b544", 0.14).forEach(function(poly) {
         ctx.beginPath();
         poly.pts.forEach(function(pt, i) {
           var q = project(pt, w, h);
           if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
         });
-        ctx.closePath(); ctx.globalAlpha = 0.16; ctx.fillStyle = "#f5b544"; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.closePath(); ctx.globalAlpha = 0.14; ctx.fillStyle = "#f5b544"; ctx.fill(); ctx.globalAlpha = 1;
       });
+      var anchor = project([rg[0], rg[1] + rg[4] / 2, rg[2]], w, h);
+      ctx.strokeStyle = "rgba(245,181,68,0.9)"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(anchor[0], anchor[1]);
+      ctx.lineTo(anchor[0] + 56, anchor[1] - 42); ctx.stroke();
+      ctx.fillStyle = "#f5b544"; ctx.font = "800 12px Inter, sans-serif";
+      ctx.fillText(LABELS[inspectCat].toUpperCase(), anchor[0] + 62, anchor[1] - 46);
     }
   }
   var present = CATEGORIES.filter(function(c) { return selected[c]; });
   document.getElementById("scene-legend").textContent = present.length
-    ? present.map(function(c) { return LABELS[c]; }).join(" · ") + " installed — drag to orbit"
+    ? present.map(function(c) { return LABELS[c]; }).join(" · ") + " installed — drag to orbit, scroll to zoom"
     : "Empty case — pick parts and watch the build come together. Drag to orbit.";
   requestAnimationFrame(drawScene);
 }
@@ -640,7 +824,7 @@ function initScene() {
   canvas.addEventListener("pointerup", function() { scene.dragging = false; });
   canvas.addEventListener("wheel", function(e) {
     e.preventDefault();
-    scene.zoom = Math.max(0.6, Math.min(1.8, scene.zoom - e.deltaY * 0.001));
+    scene.zoom = Math.max(0.6, Math.min(1.9, scene.zoom - e.deltaY * 0.001));
   }, { passive: false });
   requestAnimationFrame(drawScene);
 }
