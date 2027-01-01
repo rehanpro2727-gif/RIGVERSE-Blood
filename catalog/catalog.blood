@@ -1,0 +1,441 @@
+namespace rigverse.app
+
+// RIGVERSE catalog + in-memory store.
+//
+// Ported from the original API models (apps/api/prisma/schema.prisma,
+// apps/api/src/controllers/*) and the web catalog shape
+// (apps/web/src/lib/catalog.ts). Persistence is the next slice; for now
+// the store is seeded in memory, exactly like the original demo catalog
+// and price snapshots were.
+//
+// Seed prices are curated estimates for development, not live prices.
+// They are labelled as estimates in the README and must not be shown
+// to users as live-checked prices.
+
+@derive(std.Json, Eq, Show)
+pub struct Product {
+    pub id: str,
+    pub slug: str,
+    pub name: str,
+    pub brand: str,
+    // CPU | GPU | MOTHERBOARD | RAM | STORAGE | CASE | PSU | COOLING | accessory
+    pub category: str,
+    pub subcategory: str,
+    pub description: str,
+    pub image_url: str,
+    // Human-readable spec summary. Typed specs live in rigverse.core.
+    pub specs: str,
+    // Seed selling price / MRP in whole rupees. Live best price comes
+    // from price records via snapshot_for_product.
+    pub price: u64,
+    pub mrp: u64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SellerRecord {
+    pub id: str,
+    pub name: str,
+    pub domain: str,
+    // DISTRIBUTOR | RETAILER | MARKETPLACE
+    pub seller_type: str,
+    pub website: str,
+    pub sales_region: str,
+    pub free_above: u64,
+    pub flat_shipping: u64,
+    pub reliability: u64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct BuildComponent {
+    pub product_id: str,
+    pub category: str,
+    pub locked: bool,
+    pub hidden: bool,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct BuildRecord {
+    pub id: str,
+    pub title: str,
+    // FORGE | STUDIO | SHOWCASE
+    pub stage: str,
+    // PRIVATE | SHARED | PUBLIC
+    pub visibility: str,
+    pub user_id: str,
+    pub components: Vec<BuildComponent>,
+    pub accessories_json: str,
+    pub totals_json: str,
+    pub scene_state_json: str,
+    pub created_at_ms: u64,
+    pub updated_at_ms: u64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SessionRecord {
+    pub id: str,
+    pub user_id: str,
+    pub guest_id: str,
+    pub refresh_token: str,
+    pub user_agent: str,
+    pub ip: str,
+    pub expires_at_ms: u64,
+    pub created_at_ms: u64,
+    pub updated_at_ms: u64,
+}
+
+// One catalog row for the frontend: product plus its best current price.
+@derive(std.Json, Eq, Show)
+pub struct CatalogEntry {
+    pub id: str,
+    pub slug: str,
+    pub name: str,
+    pub brand: str,
+    pub category: str,
+    pub subcategory: str,
+    pub description: str,
+    pub image_url: str,
+    pub specs: str,
+    pub price: u64,
+    pub mrp: u64,
+    pub best_seller_id: str,
+    pub best_seller_name: str,
+    pub freshness: str,
+}
+
+pub struct Store {
+    pub products: Vec<Product>,
+    pub sellers: Vec<SellerRecord>,
+    pub prices: Vec<rigverse.core.PriceRecord>,
+    pub builds: Vec<BuildRecord>,
+    pub sessions: Vec<SessionRecord>,
+    pub next_product: u64,
+    pub next_seller: u64,
+    pub next_price: u64,
+    pub next_build: u64,
+    pub next_session: u64,
+}
+
+fn seed_product(
+    id: str,
+    name: str,
+    brand: str,
+    category: str,
+    subcategory: str,
+    description: str,
+    specs: str,
+    price: u64,
+    mrp: u64,
+) -> Product {
+    Product {
+        id: id.clone(),
+        slug: id.clone(),
+        name: name.clone(),
+        brand: brand.clone(),
+        category: category.clone(),
+        subcategory: subcategory.clone(),
+        description: description.clone(),
+        image_url: "",
+        specs: specs.clone(),
+        price: price,
+        mrp: mrp,
+    }
+}
+
+pub fn seed_sellers() -> Vec<SellerRecord> {
+    [
+        SellerRecord {
+            id: "mdcomputers",
+            name: "MDComputers",
+            domain: "mdcomputers.in",
+            seller_type: "RETAILER",
+            website: "https://mdcomputers.in",
+            sales_region: "pan-india",
+            free_above: 5000,
+            flat_shipping: 199,
+            reliability: 85,
+        },
+        SellerRecord {
+            id: "vedant",
+            name: "Vedant Computers",
+            domain: "vedantcomputers.com",
+            seller_type: "RETAILER",
+            website: "https://www.vedantcomputers.com",
+            sales_region: "pan-india",
+            free_above: 10000,
+            flat_shipping: 299,
+            reliability: 84,
+        },
+        SellerRecord {
+            id: "primeabgb",
+            name: "PrimeABGB",
+            domain: "primeabgb.com",
+            seller_type: "RETAILER",
+            website: "https://www.primeabgb.com",
+            sales_region: "pan-india",
+            free_above: 0,
+            flat_shipping: 0,
+            reliability: 83,
+        },
+        SellerRecord {
+            id: "amazon-in",
+            name: "Amazon India",
+            domain: "amazon.in",
+            seller_type: "MARKETPLACE",
+            website: "https://www.amazon.in",
+            sales_region: "pan-india",
+            free_above: 499,
+            flat_shipping: 79,
+            reliability: 80,
+        },
+        SellerRecord {
+            id: "flipkart",
+            name: "Flipkart",
+            domain: "flipkart.com",
+            seller_type: "MARKETPLACE",
+            website: "https://www.flipkart.com",
+            sales_region: "pan-india",
+            free_above: 499,
+            flat_shipping: 79,
+            reliability: 78,
+        },
+    ]
+}
+
+pub fn seed_products() -> Vec<Product> {
+    [
+        seed_product("amd-ryzen-5-7600", "AMD Ryzen 5 7600", "AMD", "CPU", "desktop", "6-core AM5 gaming CPU", "AM5 · 6 cores · 12 threads · 65W", 18000, 22000),
+        seed_product("amd-ryzen-7-7800x3d", "AMD Ryzen 7 7800X3D", "AMD", "CPU", "desktop", "8-core 3D V-Cache gaming CPU", "AM5 · 8 cores · 16 threads · 120W", 36500, 42000),
+        seed_product("intel-core-i5-12400f", "Intel Core i5-12400F", "Intel", "CPU", "desktop", "6-core budget gaming CPU", "LGA1700 · 6 cores · 12 threads · 65W", 11500, 14500),
+        seed_product("nvidia-rtx-4060-8gb", "NVIDIA GeForce RTX 4060 8GB", "NVIDIA", "GPU", "desktop", "1080p/1440p gaming GPU", "8GB GDDR6 · 240mm · 115W", 32000, 38000),
+        seed_product("amd-rx-7700-xt-12gb", "AMD Radeon RX 7700 XT 12GB", "AMD", "GPU", "desktop", "1440p gaming GPU", "12GB GDDR6 · 267mm · 245W", 42000, 48000),
+        seed_product("nvidia-rtx-4070-super-12gb", "NVIDIA GeForce RTX 4070 SUPER 12GB", "NVIDIA", "GPU", "desktop", "1440p high-refresh gaming GPU", "12GB GDDR6X · 267mm · 220W", 62000, 70000),
+        seed_product("msi-b650m-gaming-plus-wifi", "MSI B650M Gaming Plus WiFi", "MSI", "MOTHERBOARD", "micro-atx", "AM5 DDR5 motherboard", "AM5 · MICRO_ATX · DDR5 · 128GB max", 16500, 19500),
+        seed_product("gigabyte-b760m-ds3h", "Gigabyte B760M DS3H", "Gigabyte", "MOTHERBOARD", "micro-atx", "LGA1700 DDR4 motherboard", "LGA1700 · MICRO_ATX · DDR4 · 128GB max", 11500, 14000),
+        seed_product("asus-rog-strix-x670e-a", "ASUS ROG Strix X670E-A Gaming WiFi", "ASUS", "MOTHERBOARD", "atx", "AM5 flagship motherboard", "AM5 · ATX · DDR5 · 192GB max", 34000, 39000),
+        seed_product("corsair-vengeance-16gb-ddr5-6000", "Corsair Vengeance 16GB DDR5 6000", "Corsair", "RAM", "ddr5", "Single-stick DDR5 kit", "DDR5 · 16GB x1 · 6000 MT/s", 9500, 12000),
+        seed_product("gskill-trident-z5-32gb-ddr5-6000", "G.Skill Trident Z5 32GB DDR5 6000", "G.Skill", "RAM", "ddr5", "Dual-channel DDR5 kit", "DDR5 · 16GB x2 · 6000 MT/s", 18500, 22000),
+        seed_product("crucial-16gb-ddr4-3200", "Crucial 16GB DDR4 3200", "Crucial", "RAM", "ddr4", "Budget DDR4 stick", "DDR4 · 16GB x1 · 3200 MT/s", 4200, 5500),
+        seed_product("wd-black-sn770-1tb", "WD Black SN770 1TB NVMe", "WD", "STORAGE", "nvme", "Gen4 NVMe SSD", "M.2 2280 · 1TB · Gen4", 7200, 9500),
+        seed_product("samsung-990-pro-2tb", "Samsung 990 PRO 2TB NVMe", "Samsung", "STORAGE", "nvme", "Flagship Gen4 NVMe SSD", "M.2 2280 · 2TB · Gen4", 18500, 23000),
+        seed_product("crucial-p3-500gb", "Crucial P3 500GB NVMe", "Crucial", "STORAGE", "nvme", "Budget NVMe SSD", "M.2 2280 · 500GB · Gen3", 3800, 5200),
+        seed_product("nzxt-h5-flow", "NZXT H5 Flow", "NZXT", "CASE", "mid-tower", "Airflow mid-tower case", "ATX/MICRO_ATX/MINI_ITX · GPU 365mm · cooler 165mm", 8500, 10500),
+        seed_product("deepcool-ch370", "DeepCool CH370", "DeepCool", "CASE", "micro-atx", "Compact airflow case", "MICRO_ATX/MINI_ITX · GPU 320mm · cooler 165mm", 5200, 6500),
+        seed_product("lian-li-o11-dynamic-evo", "Lian Li O11 Dynamic EVO", "Lian Li", "CASE", "showcase", "Dual-chamber showcase case", "ATX/MICRO_ATX/MINI_ITX/E_ATX · GPU 420mm · cooler 167mm", 16500, 19000),
+        seed_product("corsair-rm650e", "Corsair RM650e 650W Gold", "Corsair", "PSU", "atx", "650W modular Gold PSU", "650W · 80+ Gold · fully modular", 8200, 10000),
+        seed_product("msi-mag-a750gl", "MSI MAG A750GL 750W Gold", "MSI", "PSU", "atx", "750W modular Gold PSU", "750W · 80+ Gold · fully modular", 9800, 12000),
+        seed_product("deepcool-pk550d", "DeepCool PK550D 550W Bronze", "DeepCool", "PSU", "atx", "Budget 550W PSU", "550W · 80+ Bronze · non-modular", 4200, 5500),
+        seed_product("deepcool-ak400", "DeepCool AK400 Air Cooler", "DeepCool", "COOLING", "air", "Single-tower air cooler", "Air · 220W TDP · 155mm · AM5/LGA1700", 2800, 3800),
+        seed_product("arctic-liquid-freezer-iii-240", "ARCTIC Liquid Freezer III 240", "ARCTIC", "COOLING", "aio", "240mm liquid cooler", "AIO 240mm · AM5/LGA1700", 8500, 10500),
+        seed_product("thermalright-peerless-assassin-120", "Thermalright Peerless Assassin 120 SE", "Thermalright", "COOLING", "air", "Dual-tower air cooler", "Air · 265W TDP · 155mm · AM5/LGA1700", 4500, 6000),
+    ]
+}
+
+pub fn core_sellers(store: Store) -> Vec<rigverse.core.Seller> {
+    let sellers: Vec<rigverse.core.Seller> = []
+    for seller in store.sellers {
+        sellers.push(rigverse.core.Seller {
+            id: seller.id.clone(),
+            name: seller.name.clone(),
+            free_above: seller.free_above,
+            flat_shipping: seller.flat_shipping,
+        })
+    }
+    sellers
+}
+
+// Seed price records for every product at the three PC stores.
+// Prices are estimates derived from the seed price with small
+// per-store variation, mirroring the original demo snapshots.
+pub fn seed_store(now_ms: u64) -> Store {
+    let products = seed_products()
+    let prices: Vec<rigverse.core.PriceRecord> = []
+    let next_price: u64 = 1
+    let index: u64 = 0
+
+    for product in products {
+        let scraped_at = if now_ms > 3600000 { now_ms - 3600000 } else { now_ms }
+        prices.push(rigverse.core.PriceRecord {
+            id: "price-${next_price}",
+            product_id: product.id.clone(),
+            seller_id: "mdcomputers",
+            price: product.price,
+            original_price: product.mrp,
+            in_stock: true,
+            scraped_at_ms: scraped_at,
+            url: "",
+        })
+        next_price = next_price + 1
+        prices.push(rigverse.core.PriceRecord {
+            id: "price-${next_price}",
+            product_id: product.id.clone(),
+            seller_id: "vedant",
+            price: product.price * 102 / 100,
+            original_price: product.mrp,
+            in_stock: index % 7 != 3,
+            scraped_at_ms: scraped_at,
+            url: "",
+        })
+        next_price = next_price + 1
+        prices.push(rigverse.core.PriceRecord {
+            id: "price-${next_price}",
+            product_id: product.id.clone(),
+            seller_id: "primeabgb",
+            price: product.price * 101 / 100,
+            original_price: product.mrp,
+            in_stock: index % 5 != 2,
+            scraped_at_ms: scraped_at,
+            url: "",
+        })
+        next_price = next_price + 1
+        index = index + 1
+    }
+
+    Store {
+        products: products,
+        sellers: seed_sellers(),
+        prices: prices,
+        builds: [],
+        sessions: [],
+        next_product: 1,
+        next_seller: 1,
+        next_price: next_price,
+        next_build: 1,
+        next_session: 1,
+    }
+}
+
+pub fn find_product(store: Store, id: str) -> Option<Product> {
+    for product in store.products {
+        if product.id == id || product.slug == id {
+            return .Some(product.clone())
+        }
+    }
+    .None
+}
+
+pub fn find_seller(store: Store, id: str) -> Option<SellerRecord> {
+    for seller in store.sellers {
+        if seller.id == id {
+            return .Some(seller.clone())
+        }
+    }
+    .None
+}
+
+pub fn find_price(store: Store, id: str) -> Option<rigverse.core.PriceRecord> {
+    for price in store.prices {
+        if price.id == id {
+            return .Some(price.clone())
+        }
+    }
+    .None
+}
+
+pub fn find_build(store: Store, id: str) -> Option<BuildRecord> {
+    for build in store.builds {
+        if build.id == id {
+            return .Some(build.clone())
+        }
+    }
+    .None
+}
+
+pub fn find_session(store: Store, id: str) -> Option<SessionRecord> {
+    for session in store.sessions {
+        if session.id == id {
+            return .Some(session.clone())
+        }
+    }
+    .None
+}
+
+pub fn snapshot_for_product(
+    store: Store,
+    product_id: str,
+    now_ms: u64,
+) -> Option<rigverse.core.PriceSnapshot> {
+    let records: Vec<rigverse.core.PriceRecord> = []
+    for price in store.prices {
+        if price.product_id == product_id {
+            records.push(price.clone())
+        }
+    }
+    if records.is_empty() {
+        return .None
+    }
+    let snapshot = try {
+        rigverse.core.aggregate_prices(records, core_sellers(store), now_ms)?
+    } catch {
+        rigverse.core.PricingError.EmptyRecords => return .None
+    }
+    .Some(snapshot)
+}
+
+pub fn catalog_entry(store: Store, product: Product, now_ms: u64) -> CatalogEntry {
+    let snapshot = snapshot_for_product(store, product.id, now_ms)
+    if snapshot is .Some(found) {
+        return CatalogEntry {
+            id: product.id.clone(),
+            slug: product.slug.clone(),
+            name: product.name.clone(),
+            brand: product.brand.clone(),
+            category: product.category.clone(),
+            subcategory: product.subcategory.clone(),
+            description: product.description.clone(),
+            image_url: product.image_url.clone(),
+            specs: product.specs.clone(),
+            price: found.best_price,
+            mrp: product.mrp,
+            best_seller_id: found.best_seller_id.clone(),
+            best_seller_name: found.best_seller_name.clone(),
+            freshness: rigverse.core.freshness_label(found.freshness),
+        }
+    }
+    CatalogEntry {
+        id: product.id.clone(),
+        slug: product.slug.clone(),
+        name: product.name.clone(),
+        brand: product.brand.clone(),
+        category: product.category.clone(),
+        subcategory: product.subcategory.clone(),
+        description: product.description.clone(),
+        image_url: product.image_url.clone(),
+        specs: product.specs.clone(),
+        price: product.price,
+        mrp: product.mrp,
+        best_seller_id: "",
+        best_seller_name: "",
+        freshness: "UNKNOWN",
+    }
+}
+
+pub fn catalog_entries(store: Store, now_ms: u64) -> Vec<CatalogEntry> {
+    let entries: Vec<CatalogEntry> = []
+    for product in store.products {
+        entries.push(catalog_entry(store, product, now_ms))
+    }
+    entries
+}
+
+test "catalog seed has sellers products and prices" {
+    let store = seed_store(100000000)
+    assert store.sellers.len() == 5
+    assert store.products.len() == 24
+    assert store.prices.len() == 72
+    assert find_product(store, "amd-ryzen-5-7600").is_some()
+    assert find_seller(store, "mdcomputers").is_some()
+}
+
+test "catalog snapshot picks best landed price" {
+    let store = seed_store(100000000)
+    let snapshot = snapshot_for_product(store, "amd-ryzen-5-7600", 100000000)
+    assert snapshot.is_some()
+    if snapshot is .Some(found) {
+        assert found.best_seller_id == "mdcomputers"
+        assert found.best_price == 18000
+        assert found.freshness == rigverse.core.Freshness.Live
+    }
+    let entries = catalog_entries(store, 100000000)
+    assert entries.len() == 24
+    assert entries[0].best_seller_name == "MDComputers"
+}

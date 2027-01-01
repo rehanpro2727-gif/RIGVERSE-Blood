@@ -1,0 +1,939 @@
+namespace rigverse.app
+
+// RIGVERSE API router, ported from apps/api/src in the original
+// TypeScript RIGVERSE (Express controllers + routes).
+//
+// This is a pure function over the in-memory Store: method, path, query,
+// body and Authorization header in, status + JSON body out. The HTTP
+// server in api/server.blood is a thin adapter over it, so every route
+// is testable without a socket.
+//
+// Response envelope matches the original: { success, data, meta? } on
+// success and { success: false, error } on failure. Field names are
+// snake_case in this rewrite. Auth keeps the original stub behaviour
+// (Bearer token value is the user id) and is NOT production auth.
+
+pub struct ApiResponse {
+    pub status: u64,
+    pub body: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ProductDraft {
+    pub name: str = "",
+    pub slug: Option<str> = .None,
+    pub brand: Option<str> = .None,
+    pub category: str = "",
+    pub subcategory: Option<str> = .None,
+    pub description: Option<str> = .None,
+    pub image_url: Option<str> = .None,
+    pub specs: Option<str> = .None,
+    pub price: u64 = 0,
+    pub mrp: Option<u64> = .None,
+    pub seller_id: Option<str> = .None,
+    pub in_stock: bool = true,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ProductPatch {
+    pub name: Option<str> = .None,
+    pub slug: Option<str> = .None,
+    pub brand: Option<str> = .None,
+    pub category: Option<str> = .None,
+    pub subcategory: Option<str> = .None,
+    pub description: Option<str> = .None,
+    pub image_url: Option<str> = .None,
+    pub specs: Option<str> = .None,
+    pub price: Option<u64> = .None,
+    pub mrp: Option<u64> = .None,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SellerDraft {
+    pub name: str = "",
+    pub domain: Option<str> = .None,
+    pub seller_type: str = "",
+    pub website: Option<str> = .None,
+    pub sales_region: Option<str> = .None,
+    pub free_above: u64 = 0,
+    pub flat_shipping: u64 = 0,
+    pub reliability: u64 = 50,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SellerPatch {
+    pub name: Option<str> = .None,
+    pub domain: Option<str> = .None,
+    pub seller_type: Option<str> = .None,
+    pub website: Option<str> = .None,
+    pub sales_region: Option<str> = .None,
+    pub free_above: Option<u64> = .None,
+    pub flat_shipping: Option<u64> = .None,
+    pub reliability: Option<u64> = .None,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PriceDraft {
+    pub product_id: str = "",
+    pub seller_id: str = "",
+    pub price: u64 = 0,
+    pub original_price: Option<u64> = .None,
+    pub in_stock: bool = true,
+    pub url: Option<str> = .None,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct BuildDraft {
+    pub title: Option<str> = .None,
+    pub name: Option<str> = .None,
+    pub stage: Option<str> = .None,
+    pub visibility: Option<str> = .None,
+    pub components: Vec<BuildComponent> = [],
+    pub accessories_json: Option<str> = .None,
+    pub totals_json: Option<str> = .None,
+    pub scene_state_json: Option<str> = .None,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SessionDraft {
+    pub user_id: Option<str> = .None,
+    pub guest_id: Option<str> = .None,
+    pub refresh_token: Option<str> = .None,
+    pub user_agent: Option<str> = .None,
+    pub ip: Option<str> = .None,
+    pub expires_at_ms: Option<u64> = .None,
+}
+
+fn ok_json(data_json: str) -> ApiResponse {
+    ApiResponse { status: 200, body: "{\"success\":true,\"data\":${data_json}}" }
+}
+
+fn created_json(data_json: str) -> ApiResponse {
+    ApiResponse { status: 201, body: "{\"success\":true,\"data\":${data_json}}" }
+}
+
+fn list_json(data_json: str, total: u64, page: u64, limit: u64) -> ApiResponse {
+    ApiResponse {
+        status: 200,
+        body: "{\"success\":true,\"data\":${data_json},\"meta\":{\"total\":${total},\"page\":${page},\"limit\":${limit}}}",
+    }
+}
+
+fn error_json(status: u64, message: str) -> ApiResponse {
+    ApiResponse {
+        status: status,
+        body: "{\"success\":false,\"error\":${std.json.encode(message)}}",
+    }
+}
+
+fn not_found(what: str) -> ApiResponse {
+    error_json(404, "${what} not found")
+}
+
+fn validation_error(message: str) -> ApiResponse {
+    error_json(400, message)
+}
+
+fn no_content() -> ApiResponse {
+    ApiResponse { status: 204, body: "" }
+}
+
+fn hex_value(u: u32) -> u64 {
+    if u >= 48 && u <= 57 {
+        (u - 48).to_u64()
+    } else if u >= 97 && u <= 102 {
+        (u - 87).to_u64()
+    } else if u >= 65 && u <= 70 {
+        (u - 55).to_u64()
+    } else {
+        0
+    }
+}
+
+pub fn percent_decode(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let chars: Vec<u32> = []
+    for c in text.chars() {
+        let u: u32 = c
+        chars.push(u)
+    }
+    let index: u64 = 0
+    while index < chars.len() {
+        let u = chars[index]
+        if u == 37 && index + 2 < chars.len() {
+            let value = hex_value(chars[index + 1]) * 16 + hex_value(chars[index + 2])
+            out.push_byte(value.to_u8())
+            index = index + 3
+        } else if u == 43 {
+            out.push_byte(32)
+            index = index + 1
+        } else if u < 128 {
+            out.push_byte(u.to_u8())
+            index = index + 1
+        } else {
+            // Non-ASCII in a query value: keep it simple and skip the
+            // code point rather than trapping on a byte boundary.
+            index = index + 1
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn query_value(query: str, key: str) -> str {
+    if query.is_empty() {
+        return ""
+    }
+    for pair in query.split("&") {
+        let parts = pair.split("=")
+        if parts.len() >= 1 && percent_decode(parts[0]) == key {
+            if parts.len() >= 2 {
+                return percent_decode(parts[1])
+            }
+            return ""
+        }
+    }
+    ""
+}
+
+fn parse_u64_or(text: str, fallback: u64) -> u64 {
+    if text.is_empty() {
+        return fallback
+    }
+    std.num.parse_u64(text) ?? fallback
+}
+
+fn page_params(query: str) -> (u64, u64) {
+    let page = parse_u64_or(query_value(query, "page"), 1)
+    let limit = parse_u64_or(query_value(query, "limit"), 24)
+    let safe_page = if page == 0 { 1 } else { page }
+    let safe_limit = if limit == 0 { 24 } else if limit > 100 { 100 } else { limit }
+    (safe_page, safe_limit)
+}
+
+fn contains_ci(haystack: str, needle: str) -> bool {
+    if needle.is_empty() {
+        return true
+    }
+    std.text.ascii_lower_str(haystack).contains(std.text.ascii_lower_str(needle))
+}
+
+fn opt_str(value: Option<str>, fallback: str) -> str {
+    value.clone().unwrap_or(fallback.clone())
+}
+
+fn user_id_from_auth(authorization: str) -> str {
+    if authorization.starts_with("Bearer ") {
+        authorization.replace("Bearer ", "")
+    } else {
+        ""
+    }
+}
+
+fn path_segments(path: str) -> Vec<str> {
+    let segments: Vec<str> = []
+    for part in path.split("/") {
+        if !part.is_empty() {
+            segments.push(percent_decode(part))
+        }
+    }
+    segments
+}
+
+fn segment(segments: Vec<str>, index: u64) -> str {
+    if index < segments.len() {
+        segments[index].clone()
+    } else {
+        ""
+    }
+}
+
+fn list_products(store: Store, query: str) -> ApiResponse {
+    let category = query_value(query, "category")
+    let search = query_value(query, "search")
+    let params = page_params(query)
+    let page = params.0
+    let limit = params.1
+
+    let filtered: Vec<Product> = []
+    for product in store.products {
+        let category_ok = category.is_empty() || product.category == category
+        let search_ok = contains_ci(product.name, search) || contains_ci(product.brand, search)
+        if category_ok && search_ok {
+            filtered.push(product.clone())
+        }
+    }
+
+    let total = filtered.len()
+    let start = (page - 1) * limit
+    let page_items: Vec<Product> = []
+    let index: u64 = 0
+    for product in filtered {
+        if index >= start && index < start + limit {
+            page_items.push(product.clone())
+        }
+        index = index + 1
+    }
+    list_json(std.json.encode(page_items), total, page, limit)
+}
+
+fn create_product(mut store: Store, body: str, now_ms: u64) -> ApiResponse {
+    let draft = std.json.decode<ProductDraft>(body) ?? ProductDraft {}
+    if draft.name.is_empty() || draft.category.is_empty() || draft.price == 0 {
+        return validation_error("Validation error: name, category and a positive price are required")
+    }
+    let slug = if draft.slug is .Some(value) && !value.is_empty() {
+        value.clone()
+    } else {
+        rigverse.core.slugify(draft.name)
+    }
+    if find_product(store, slug).is_some() {
+        return validation_error("Validation error: slug already exists")
+    }
+    let product = Product {
+        id: slug.clone(),
+        slug: slug.clone(),
+        name: draft.name.clone(),
+        brand: opt_str(draft.brand, ""),
+        category: draft.category.clone(),
+        subcategory: opt_str(draft.subcategory, ""),
+        description: opt_str(draft.description, ""),
+        image_url: opt_str(draft.image_url, ""),
+        specs: opt_str(draft.specs, ""),
+        price: draft.price,
+        mrp: draft.mrp ?? draft.price,
+    }
+    store.products.push(product.clone())
+
+    if draft.seller_id is .Some(seller_id) {
+        if !seller_id.is_empty() && find_seller(store, seller_id).is_some() {
+            store.prices.push(rigverse.core.PriceRecord {
+                id: "price-${store.next_price}",
+                product_id: product.id.clone(),
+                seller_id: seller_id.clone(),
+                price: draft.price,
+                original_price: draft.mrp ?? 0,
+                in_stock: draft.in_stock,
+                scraped_at_ms: now_ms,
+                url: opt_str(draft.image_url, ""),
+            })
+            store.next_price = store.next_price + 1
+        }
+    }
+    created_json(std.json.encode(product))
+}
+
+fn update_product(mut store: Store, id: str, body: str) -> ApiResponse {
+    if find_product(store, id).is_none() {
+        return not_found("Product")
+    }
+    let patch = std.json.decode<ProductPatch>(body) ?? ProductPatch {}
+    let updated: Vec<Product> = []
+    for product in store.products {
+        if product.id == id || product.slug == id {
+            let next = product.clone()
+            if patch.name is .Some(value) { next.name = value.clone() }
+            if patch.slug is .Some(value) { next.slug = value.clone() }
+            if patch.brand is .Some(value) { next.brand = value.clone() }
+            if patch.category is .Some(value) { next.category = value.clone() }
+            if patch.subcategory is .Some(value) { next.subcategory = value.clone() }
+            if patch.description is .Some(value) { next.description = value.clone() }
+            if patch.image_url is .Some(value) { next.image_url = value.clone() }
+            if patch.specs is .Some(value) { next.specs = value.clone() }
+            if patch.price is .Some(value) { next.price = value }
+            if patch.mrp is .Some(value) { next.mrp = value }
+            updated.push(next)
+        } else {
+            updated.push(product.clone())
+        }
+    }
+    store.products = updated
+    let found = find_product(store, id)
+    if found is .Some(product) {
+        return ok_json(std.json.encode(product))
+    }
+    not_found("Product")
+}
+
+fn delete_product(mut store: Store, id: str) -> ApiResponse {
+    if find_product(store, id).is_none() {
+        return not_found("Product")
+    }
+    let kept: Vec<Product> = []
+    for product in store.products {
+        if product.id != id && product.slug != id {
+            kept.push(product.clone())
+        }
+    }
+    store.products = kept
+    let kept_prices: Vec<rigverse.core.PriceRecord> = []
+    for price in store.prices {
+        if price.product_id != id {
+            kept_prices.push(price.clone())
+        }
+    }
+    store.prices = kept_prices
+    no_content()
+}
+
+fn list_sellers(store: Store) -> ApiResponse {
+    ok_json(std.json.encode(store.sellers))
+}
+
+fn create_seller(mut store: Store, body: str) -> ApiResponse {
+    let draft = std.json.decode<SellerDraft>(body) ?? SellerDraft {}
+    let type_ok = draft.seller_type == "DISTRIBUTOR"
+        || draft.seller_type == "RETAILER"
+        || draft.seller_type == "MARKETPLACE"
+    if draft.name.is_empty() || !type_ok {
+        return validation_error("Validation error: name and a valid seller_type are required")
+    }
+    let id = rigverse.core.slugify(draft.name)
+    if find_seller(store, id).is_some() {
+        return validation_error("Validation error: seller already exists")
+    }
+    let seller = SellerRecord {
+        id: id.clone(),
+        name: draft.name.clone(),
+        domain: opt_str(draft.domain, id.clone()),
+        seller_type: draft.seller_type.clone(),
+        website: opt_str(draft.website, ""),
+        sales_region: opt_str(draft.sales_region, "pan-india"),
+        free_above: draft.free_above,
+        flat_shipping: draft.flat_shipping,
+        reliability: draft.reliability,
+    }
+    store.sellers.push(seller.clone())
+    created_json(std.json.encode(seller))
+}
+
+fn update_seller(mut store: Store, id: str, body: str) -> ApiResponse {
+    if find_seller(store, id).is_none() {
+        return not_found("Seller")
+    }
+    let patch = std.json.decode<SellerPatch>(body) ?? SellerPatch {}
+    let updated: Vec<SellerRecord> = []
+    for seller in store.sellers {
+        if seller.id == id {
+            let next = seller.clone()
+            if patch.name is .Some(value) { next.name = value.clone() }
+            if patch.domain is .Some(value) { next.domain = value.clone() }
+            if patch.seller_type is .Some(value) { next.seller_type = value.clone() }
+            if patch.website is .Some(value) { next.website = value.clone() }
+            if patch.sales_region is .Some(value) { next.sales_region = value.clone() }
+            if patch.free_above is .Some(value) { next.free_above = value }
+            if patch.flat_shipping is .Some(value) { next.flat_shipping = value }
+            if patch.reliability is .Some(value) { next.reliability = value }
+            updated.push(next)
+        } else {
+            updated.push(seller.clone())
+        }
+    }
+    store.sellers = updated
+    let found = find_seller(store, id)
+    if found is .Some(seller) {
+        return ok_json(std.json.encode(seller))
+    }
+    not_found("Seller")
+}
+
+fn delete_seller(mut store: Store, id: str) -> ApiResponse {
+    if find_seller(store, id).is_none() {
+        return not_found("Seller")
+    }
+    let kept: Vec<SellerRecord> = []
+    for seller in store.sellers {
+        if seller.id != id {
+            kept.push(seller.clone())
+        }
+    }
+    store.sellers = kept
+    no_content()
+}
+
+fn list_prices(store: Store, query: str) -> ApiResponse {
+    let product_id = query_value(query, "product_id")
+    let product_id_alt = query_value(query, "productId")
+    let seller_id = query_value(query, "seller_id")
+    let seller_id_alt = query_value(query, "sellerId")
+    let want_product = if product_id.is_empty() { product_id_alt } else { product_id }
+    let want_seller = if seller_id.is_empty() { seller_id_alt } else { seller_id }
+
+    let filtered: Vec<rigverse.core.PriceRecord> = []
+    for price in store.prices {
+        let product_ok = want_product.is_empty() || price.product_id == want_product
+        let seller_ok = want_seller.is_empty() || price.seller_id == want_seller
+        if product_ok && seller_ok {
+            filtered.push(price.clone())
+        }
+    }
+    ok_json(std.json.encode(filtered))
+}
+
+fn list_latest_prices(store: Store, now_ms: u64) -> ApiResponse {
+    let snapshots: Vec<rigverse.core.PriceSnapshot> = []
+    for product in store.products {
+        let snapshot = snapshot_for_product(store, product.id, now_ms)
+        if snapshot is .Some(found) {
+            snapshots.push(found)
+        }
+    }
+    ok_json(std.json.encode(snapshots))
+}
+
+fn create_price(mut store: Store, body: str, now_ms: u64) -> ApiResponse {
+    let draft = std.json.decode<PriceDraft>(body) ?? PriceDraft {}
+    if draft.product_id.is_empty() || draft.seller_id.is_empty() || draft.price == 0 {
+        return validation_error("Validation error: product_id, seller_id and a positive price are required")
+    }
+    if find_product(store, draft.product_id).is_none() {
+        return validation_error("Validation error: product not found")
+    }
+    if find_seller(store, draft.seller_id).is_none() {
+        return validation_error("Validation error: seller not found")
+    }
+    let record = rigverse.core.PriceRecord {
+        id: "price-${store.next_price}",
+        product_id: draft.product_id.clone(),
+        seller_id: draft.seller_id.clone(),
+        price: draft.price,
+        original_price: draft.original_price ?? 0,
+        in_stock: draft.in_stock,
+        scraped_at_ms: now_ms,
+        url: opt_str(draft.url, ""),
+    }
+    store.next_price = store.next_price + 1
+    store.prices.push(record.clone())
+    created_json(std.json.encode(record))
+}
+
+fn delete_price(mut store: Store, id: str) -> ApiResponse {
+    if find_price(store, id).is_none() {
+        return not_found("Price record")
+    }
+    let kept: Vec<rigverse.core.PriceRecord> = []
+    for price in store.prices {
+        if price.id != id {
+            kept.push(price.clone())
+        }
+    }
+    store.prices = kept
+    no_content()
+}
+
+fn valid_stage(stage: str) -> bool {
+    stage == "FORGE" || stage == "STUDIO" || stage == "SHOWCASE"
+}
+
+fn valid_visibility(visibility: str) -> bool {
+    visibility == "PRIVATE" || visibility == "SHARED" || visibility == "PUBLIC"
+}
+
+fn list_builds(store: Store, query: str, user_id: str) -> ApiResponse {
+    let stage = query_value(query, "stage")
+    let visibility = query_value(query, "visibility")
+    let params = page_params(query)
+    let page = params.0
+    let limit = params.1
+
+    let filtered: Vec<BuildRecord> = []
+    for build in store.builds {
+        let stage_ok = stage.is_empty() || build.stage == stage
+        let visibility_ok = visibility.is_empty() || build.visibility == visibility
+        // Original rule: signed-in users see their own builds,
+        // anonymous users only see non-private builds.
+        let owner_ok = if user_id.is_empty() {
+            build.visibility != "PRIVATE"
+        } else {
+            build.user_id == user_id
+        }
+        if stage_ok && visibility_ok && owner_ok {
+            filtered.push(build.clone())
+        }
+    }
+
+    let total = filtered.len()
+    let start = (page - 1) * limit
+    let page_items: Vec<BuildRecord> = []
+    let index: u64 = 0
+    for build in filtered {
+        if index >= start && index < start + limit {
+            page_items.push(build.clone())
+        }
+        index = index + 1
+    }
+    list_json(std.json.encode(page_items), total, page, limit)
+}
+
+fn create_build(mut store: Store, body: str, user_id: str, now_ms: u64) -> ApiResponse {
+    let draft = std.json.decode<BuildDraft>(body) ?? BuildDraft {}
+    let stage = opt_str(draft.stage, "FORGE")
+    let visibility = opt_str(draft.visibility, "PRIVATE")
+    if !valid_stage(stage) || !valid_visibility(visibility) {
+        return validation_error("Validation error: invalid stage or visibility")
+    }
+    let title = if draft.title is .Some(value) && !value.is_empty() {
+        value.clone()
+    } else if draft.name is .Some(value) && !value.is_empty() {
+        value.clone()
+    } else {
+        "Untitled Build"
+    }
+    let build = BuildRecord {
+        id: "build-${store.next_build}",
+        title: title,
+        stage: stage,
+        visibility: visibility,
+        user_id: user_id.clone(),
+        components: draft.components.clone(),
+        accessories_json: opt_str(draft.accessories_json, "[]"),
+        totals_json: opt_str(draft.totals_json, "{}"),
+        scene_state_json: opt_str(draft.scene_state_json, "{}"),
+        created_at_ms: now_ms,
+        updated_at_ms: now_ms,
+    }
+    store.next_build = store.next_build + 1
+    store.builds.push(build.clone())
+    created_json(std.json.encode(build))
+}
+
+fn update_build(mut store: Store, id: str, body: str, now_ms: u64) -> ApiResponse {
+    if find_build(store, id).is_none() {
+        return not_found("Build")
+    }
+    let draft = std.json.decode<BuildDraft>(body) ?? BuildDraft {}
+    if draft.stage is .Some(value) && !valid_stage(value) {
+        return validation_error("Validation error: invalid stage")
+    }
+    if draft.visibility is .Some(value) && !valid_visibility(value) {
+        return validation_error("Validation error: invalid visibility")
+    }
+    let updated: Vec<BuildRecord> = []
+    for build in store.builds {
+        if build.id == id {
+            let next = build.clone()
+            if draft.title is .Some(value) { next.title = value.clone() }
+            if draft.stage is .Some(value) { next.stage = value.clone() }
+            if draft.visibility is .Some(value) { next.visibility = value.clone() }
+            if !draft.components.is_empty() { next.components = draft.components.clone() }
+            if draft.accessories_json is .Some(value) { next.accessories_json = value.clone() }
+            if draft.totals_json is .Some(value) { next.totals_json = value.clone() }
+            if draft.scene_state_json is .Some(value) { next.scene_state_json = value.clone() }
+            next.updated_at_ms = now_ms
+            updated.push(next)
+        } else {
+            updated.push(build.clone())
+        }
+    }
+    store.builds = updated
+    let found = find_build(store, id)
+    if found is .Some(build) {
+        return ok_json(std.json.encode(build))
+    }
+    not_found("Build")
+}
+
+fn delete_build(mut store: Store, id: str) -> ApiResponse {
+    if find_build(store, id).is_none() {
+        return not_found("Build")
+    }
+    let kept: Vec<BuildRecord> = []
+    for build in store.builds {
+        if build.id != id {
+            kept.push(build.clone())
+        }
+    }
+    store.builds = kept
+    no_content()
+}
+
+fn create_session(mut store: Store, body: str, now_ms: u64) -> ApiResponse {
+    let draft = std.json.decode<SessionDraft>(body) ?? SessionDraft {}
+    let session = SessionRecord {
+        id: "session-${store.next_session}",
+        user_id: opt_str(draft.user_id, ""),
+        guest_id: opt_str(draft.guest_id, ""),
+        refresh_token: opt_str(draft.refresh_token, "rt_${store.next_session}"),
+        user_agent: opt_str(draft.user_agent, ""),
+        ip: opt_str(draft.ip, ""),
+        expires_at_ms: draft.expires_at_ms ?? (now_ms + 7 * 24 * 60 * 60 * 1000),
+        created_at_ms: now_ms,
+        updated_at_ms: now_ms,
+    }
+    store.next_session = store.next_session + 1
+    store.sessions.push(session.clone())
+    created_json(std.json.encode(session))
+}
+
+fn update_session(mut store: Store, id: str, body: str, now_ms: u64) -> ApiResponse {
+    if find_session(store, id).is_none() {
+        return not_found("Session")
+    }
+    let draft = std.json.decode<SessionDraft>(body) ?? SessionDraft {}
+    let updated: Vec<SessionRecord> = []
+    for session in store.sessions {
+        if session.id == id {
+            let next = session.clone()
+            if draft.user_id is .Some(value) { next.user_id = value.clone() }
+            if draft.guest_id is .Some(value) { next.guest_id = value.clone() }
+            if draft.refresh_token is .Some(value) { next.refresh_token = value.clone() }
+            if draft.user_agent is .Some(value) { next.user_agent = value.clone() }
+            if draft.ip is .Some(value) { next.ip = value.clone() }
+            if draft.expires_at_ms is .Some(value) { next.expires_at_ms = value }
+            next.updated_at_ms = now_ms
+            updated.push(next)
+        } else {
+            updated.push(session.clone())
+        }
+    }
+    store.sessions = updated
+    let found = find_session(store, id)
+    if found is .Some(session) {
+        return ok_json(std.json.encode(session))
+    }
+    not_found("Session")
+}
+
+fn delete_session(mut store: Store, id: str) -> ApiResponse {
+    if find_session(store, id).is_none() {
+        return not_found("Session")
+    }
+    let kept: Vec<SessionRecord> = []
+    for session in store.sessions {
+        if session.id != id {
+            kept.push(session.clone())
+        }
+    }
+    store.sessions = kept
+    no_content()
+}
+
+fn list_catalog(store: Store, query: str, now_ms: u64) -> ApiResponse {
+    let category = query_value(query, "category")
+    let search = query_value(query, "search")
+    let filtered: Vec<CatalogEntry> = []
+    for entry in catalog_entries(store, now_ms) {
+        let category_ok = category.is_empty() || entry.category == category
+        let search_ok = contains_ci(entry.name, search) || contains_ci(entry.brand, search)
+        if category_ok && search_ok {
+            filtered.push(entry.clone())
+        }
+    }
+    ok_json(std.json.encode(filtered))
+}
+
+// Route table mirrors the original Express app:
+//   GET    /health
+//   GET    /api/v1/catalog
+//   GET|POST          /api/v1/products
+//   GET|PUT|DELETE    /api/v1/products/{id}
+//   GET|POST          /api/v1/sellers
+//   GET|PUT|DELETE    /api/v1/sellers/{id}
+//   GET|POST          /api/v1/prices
+//   GET               /api/v1/prices/latest
+//   GET|DELETE        /api/v1/prices/{id}
+//   GET|POST          /api/v1/builds
+//   GET|PUT|DELETE    /api/v1/builds/{id}
+//   GET|POST          /api/v1/sessions
+//   GET|PUT|DELETE    /api/v1/sessions/{id}
+pub fn handle_request(
+    mut store: Store,
+    method: str,
+    path: str,
+    query: str,
+    body: str,
+    authorization: str,
+    now_ms: u64,
+) -> ApiResponse {
+    let segments = path_segments(path)
+    let user_id = user_id_from_auth(authorization)
+
+    if method == "GET" && (segments.is_empty() || segment(segments, 0) == "health") {
+        return ApiResponse {
+            status: 200,
+            body: "{\"status\":\"ok\",\"service\":\"rigverse-api\",\"time_ms\":${now_ms}}",
+        }
+    }
+
+    if segment(segments, 0) != "api" || segment(segments, 1) != "v1" {
+        return error_json(404, "Route not found")
+    }
+
+    let resource = segment(segments, 2)
+    let id = segment(segments, 3)
+
+    if resource == "catalog" && method == "GET" && id.is_empty() {
+        return list_catalog(store, query, now_ms)
+    }
+
+    if resource == "products" {
+        if id.is_empty() && method == "GET" { return list_products(store, query) }
+        if id.is_empty() && method == "POST" { return create_product(mut store, body, now_ms) }
+        if !id.is_empty() && method == "GET" {
+            let found = find_product(store, id)
+            if found is .Some(product) { return ok_json(std.json.encode(product)) }
+            return not_found("Product")
+        }
+        if !id.is_empty() && method == "PUT" { return update_product(mut store, id, body) }
+        if !id.is_empty() && method == "DELETE" { return delete_product(mut store, id) }
+    }
+
+    if resource == "sellers" {
+        if id.is_empty() && method == "GET" { return list_sellers(store) }
+        if id.is_empty() && method == "POST" { return create_seller(mut store, body) }
+        if !id.is_empty() && method == "GET" {
+            let found = find_seller(store, id)
+            if found is .Some(seller) { return ok_json(std.json.encode(seller)) }
+            return not_found("Seller")
+        }
+        if !id.is_empty() && method == "PUT" { return update_seller(mut store, id, body) }
+        if !id.is_empty() && method == "DELETE" { return delete_seller(mut store, id) }
+    }
+
+    if resource == "prices" {
+        if id == "latest" && method == "GET" { return list_latest_prices(store, now_ms) }
+        if id.is_empty() && method == "GET" { return list_prices(store, query) }
+        if id.is_empty() && method == "POST" { return create_price(mut store, body, now_ms) }
+        if !id.is_empty() && method == "GET" {
+            let found = find_price(store, id)
+            if found is .Some(price) { return ok_json(std.json.encode(price)) }
+            return not_found("Price record")
+        }
+        if !id.is_empty() && method == "DELETE" { return delete_price(mut store, id) }
+    }
+
+    if resource == "builds" {
+        if id.is_empty() && method == "GET" { return list_builds(store, query, user_id) }
+        if id.is_empty() && method == "POST" { return create_build(mut store, body, user_id, now_ms) }
+        if !id.is_empty() && method == "GET" {
+            let found = find_build(store, id)
+            if found is .Some(build) { return ok_json(std.json.encode(build)) }
+            return not_found("Build")
+        }
+        if !id.is_empty() && method == "PUT" { return update_build(mut store, id, body, now_ms) }
+        if !id.is_empty() && method == "DELETE" { return delete_build(mut store, id) }
+    }
+
+    if resource == "sessions" {
+        if id.is_empty() && method == "GET" { return ok_json(std.json.encode(store.sessions)) }
+        if id.is_empty() && method == "POST" { return create_session(mut store, body, now_ms) }
+        if !id.is_empty() && method == "GET" {
+            let found = find_session(store, id)
+            if found is .Some(session) { return ok_json(std.json.encode(session)) }
+            return not_found("Session")
+        }
+        if !id.is_empty() && method == "PUT" { return update_session(mut store, id, body, now_ms) }
+        if !id.is_empty() && method == "DELETE" { return delete_session(mut store, id) }
+    }
+
+    error_json(404, "Route not found")
+}
+
+test "api health and product listing" {
+    let store = seed_store(100000000)
+    let health = handle_request(mut store, "GET", "/health", "", "", "", 100000000)
+    assert health.status == 200
+    assert health.body.contains("rigverse-api")
+
+    let cpus = handle_request(mut store, "GET", "/api/v1/products", "category=CPU", "", "", 100000000)
+    assert cpus.status == 200
+    assert cpus.body.contains("amd-ryzen-5-7600")
+    assert cpus.body.contains("\"total\":3")
+
+    let search = handle_request(mut store, "GET", "/api/v1/products", "search=ryzen%207", "", "", 100000000)
+    assert search.body.contains("7800X3D")
+
+    let missing = handle_request(mut store, "GET", "/api/v1/products/nope", "", "", "", 100000000)
+    assert missing.status == 404
+}
+
+test "api product create update delete" {
+    let store = seed_store(100000000)
+    let created = handle_request(
+        mut store,
+        "POST",
+        "/api/v1/products",
+        "",
+        "{\"name\":\"Test CPU 9000\",\"brand\":\"Test\",\"category\":\"CPU\",\"price\":9999,\"mrp\":12999,\"seller_id\":\"mdcomputers\"}",
+        "",
+        100000000,
+    )
+    assert created.status == 201
+    assert created.body.contains("test-cpu-9000")
+
+    let updated = handle_request(
+        mut store,
+        "PUT",
+        "/api/v1/products/test-cpu-9000",
+        "",
+        "{\"price\":8999}",
+        "",
+        100000000,
+    )
+    assert updated.status == 200
+    assert updated.body.contains("8999")
+
+    let invalid = handle_request(mut store, "POST", "/api/v1/products", "", "{}", "", 100000000)
+    assert invalid.status == 400
+
+    let deleted = handle_request(mut store, "DELETE", "/api/v1/products/test-cpu-9000", "", "", "", 100000000)
+    assert deleted.status == 204
+    let gone = handle_request(mut store, "GET", "/api/v1/products/test-cpu-9000", "", "", "", 100000000)
+    assert gone.status == 404
+}
+
+test "api prices latest and catalog" {
+    let store = seed_store(100000000)
+    let latest = handle_request(mut store, "GET", "/api/v1/prices/latest", "", "", "", 100000000)
+    assert latest.status == 200
+    assert latest.body.contains("mdcomputers")
+    assert latest.body.contains("best_price")
+
+    let catalog = handle_request(mut store, "GET", "/api/v1/catalog", "category=GPU", "", "", 100000000)
+    assert catalog.status == 200
+    assert catalog.body.contains("rtx-4060")
+    assert catalog.body.contains("best_seller_name")
+}
+
+test "api builds respect owner and visibility" {
+    let store = seed_store(100000000)
+    let created = handle_request(
+        mut store,
+        "POST",
+        "/api/v1/builds",
+        "",
+        "{\"title\":\"My Rig\",\"visibility\":\"PRIVATE\",\"components\":[{\"product_id\":\"amd-ryzen-5-7600\",\"category\":\"CPU\",\"locked\":false,\"hidden\":false}]}",
+        "Bearer rehan",
+        100000000,
+    )
+    assert created.status == 201
+    assert created.body.contains("build-1")
+
+    let anonymous = handle_request(mut store, "GET", "/api/v1/builds", "", "", "", 100000000)
+    assert !anonymous.body.contains("My Rig")
+
+    let mine = handle_request(mut store, "GET", "/api/v1/builds", "", "", "Bearer rehan", 100000000)
+    assert mine.body.contains("My Rig")
+}
+
+test "api sellers sessions and unknown route" {
+    let store = seed_store(100000000)
+    let sellers = handle_request(mut store, "GET", "/api/v1/sellers", "", "", "", 100000000)
+    assert sellers.status == 200
+    assert sellers.body.contains("MDComputers")
+
+    let session = handle_request(
+        mut store,
+        "POST",
+        "/api/v1/sessions",
+        "",
+        "{\"guest_id\":\"guest-1\"}",
+        "",
+        100000000,
+    )
+    assert session.status == 201
+    assert session.body.contains("session-1")
+
+    let unknown = handle_request(mut store, "GET", "/api/v1/nope", "", "", "", 100000000)
+    assert unknown.status == 404
+    assert unknown.body.contains("Route not found")
+}

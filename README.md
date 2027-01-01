@@ -12,8 +12,11 @@ TypeScript repository is untouched; all rewrite work lands here.
 
 ## Status
 
-First slice landed: the pure core logic, ported from the original
-TypeScript and covered by Blood tests.
+Two slices landed, both covered by Blood tests:
+
+1. **Core logic** — compatibility, pricing, totals.
+2. **Catalog + API** — seeded catalog and a Blood HTTP API mirroring the
+   original Express routes, over an in-memory store.
 
 | Blood file | Ported from (original RIGVERSE) | What it does |
 | --- | --- | --- |
@@ -21,7 +24,45 @@ TypeScript and covered by Blood tests.
 | `core/compat.blood` | `apps/web/src/lib/engine/check.ts` | All 10 compatibility rules, overall PASS/WARN/FAIL, score |
 | `core/pricing.blood` | `apps/web/src/lib/pricing/*`, `apps/web/src/models/price.ts` | Price freshness, seller aggregation (best landed price), INR parsing, slugify, product-id resolution |
 | `core/totals.blood` | `apps/web/src/lib/totals.ts` | Build totals fold, best-price line split, Indian-format INR |
+| `catalog/catalog.blood` | `apps/api/prisma/schema.prisma`, `apps/web/src/lib/catalog.ts` | Product/seller/build/session records, seeded catalog (24 products, 5 sellers, 72 price records), price snapshots, catalog entries |
+| `api/router.blood` | `apps/api/src/controllers/*`, `apps/api/src/routes/*` | Pure request router: every original route, validation, `{success, data, meta}` envelope |
+| `api/server.blood` | `apps/api/src/app.ts`, `apps/api/src/index.ts` | Blood `http` package adapter, CORS, `$PORT` (default 4000) |
 | `main.blood` | — | Demo entry point running the core end to end |
+
+Seed prices are curated estimates for development, not live prices.
+Do not present them to users as live-checked.
+
+### API routes
+
+```text
+GET    /health
+GET    /api/v1/catalog?category=CPU&search=ryzen
+GET    /api/v1/products?category=CPU&search=ryzen&page=1&limit=24
+POST   /api/v1/products
+GET    /api/v1/products/{id}
+PUT    /api/v1/products/{id}
+DELETE /api/v1/products/{id}
+GET    /api/v1/sellers
+POST   /api/v1/sellers
+GET    /api/v1/sellers/{id}
+PUT    /api/v1/sellers/{id}
+DELETE /api/v1/sellers/{id}
+GET    /api/v1/prices?product_id=amd-ryzen-5-7600
+GET    /api/v1/prices/latest
+POST   /api/v1/prices
+GET    /api/v1/prices/{id}
+DELETE /api/v1/prices/{id}
+GET    /api/v1/builds            (Bearer token = your builds; anonymous = public/shared)
+POST   /api/v1/builds
+GET    /api/v1/builds/{id}
+PUT    /api/v1/builds/{id}
+DELETE /api/v1/builds/{id}
+GET    /api/v1/sessions
+POST   /api/v1/sessions
+GET    /api/v1/sessions/{id}
+PUT    /api/v1/sessions/{id}
+DELETE /api/v1/sessions/{id}
+```
 
 ### Deliberate adaptations
 
@@ -33,6 +74,12 @@ TypeScript and covered by Blood tests.
 - Compatibility score fixed: the original divided by the number of
   problems, so one warning scored 0. Here it starts at 100 and loses
   25 per error and 10 per warning.
+- API field names are `snake_case`. IDs are readable slugs
+  (`amd-ryzen-5-7600`, `build-1`) instead of UUIDs.
+- Auth keeps the original stub behaviour (Bearer token value is the
+  user id). It is **not** production auth.
+- The store is in memory and reseeds on restart. Persistence is the
+  next slice.
 
 ## Run it
 
@@ -54,11 +101,25 @@ CPU best price: ₹18,000 at MDComputers (LIVE)
 build total: ₹59,999 (savings vs MRP ₹6,500)
 ```
 
+Run the API:
+
+```sh
+blood run rigverse.app.main
+# Rigverse API listening on port 4000
+curl http://127.0.0.1:4000/health
+curl "http://127.0.0.1:4000/api/v1/catalog?category=CPU"
+```
+
+`PORT=8080 blood run rigverse.app.main` changes the port. The server
+listens on `127.0.0.1` only, like Blood's `http.serve` default.
+
 ## Roadmap
 
-1. **Core logic** — compatibility, pricing, totals. ✅ this slice
-2. **Catalog + API** — Blood HTTP service for products, sellers, prices, builds
+1. **Core logic** — compatibility, pricing, totals. ✅
+2. **Catalog + API** — Blood HTTP service for products, sellers, prices,
+   builds, sessions. ✅
 3. **Persistence** — replace Prisma/Postgres access from Blood
+   (SQLite/Postgres packages exist in Blood's package catalog)
 4. **Frontend** — Forge / Studio / Showcase panels served by Blood
 5. **3D view** — interactive PC canvas (hardest part; likely a small
    JS/Three.js island first, pure Blood/WASM later)

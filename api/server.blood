@@ -1,0 +1,132 @@
+namespace rigverse.app
+
+// HTTP adapter for the RIGVERSE API router (api/router.blood).
+// Run it with: blood run rigverse.app.main
+// Port comes from $PORT, defaulting to 4000 like the original API.
+
+pub fn now_ms() -> u64 needs { std.sys.Clock } {
+    let ns = std.time.wall_ns()
+    if ns <= 0 { 0 } else { (ns / 1000000).to_u64() }
+}
+
+fn method_label(method: http.Method) -> str {
+    match method {
+        http.Method.Get => "GET",
+        http.Method.Head => "HEAD",
+        http.Method.Post => "POST",
+        http.Method.Put => "PUT",
+        http.Method.Delete => "DELETE",
+        http.Method.Patch => "PATCH",
+        http.Method.Options => "OPTIONS",
+        http.Method.Connect => "CONNECT",
+        http.Method.Trace => "TRACE",
+        http.Method.Query => "QUERY",
+    }
+}
+
+fn seeded_store() -> std.sync.Shared<std.sync.Mutex<Store>> needs { std.sys.Clock } {
+    std.sync.Shared.new_mutex<Store>(seed_store(now_ms()))
+}
+
+layer App.Rigverse: http.App needs { std.sys.Clock } {
+    let store: std.sync.Shared<std.sync.Mutex<Store>> = seeded_store()
+
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/health", 1)?
+        b.add(.Get, "/api/v1/catalog", 2)?
+        b.add(.Get, "/api/v1/products", 3)?
+        b.add(.Post, "/api/v1/products", 4)?
+        b.add(.Get, "/api/v1/products/{id}", 5)?
+        b.add(.Put, "/api/v1/products/{id}", 6)?
+        b.add(.Delete, "/api/v1/products/{id}", 7)?
+        b.add(.Get, "/api/v1/sellers", 8)?
+        b.add(.Post, "/api/v1/sellers", 9)?
+        b.add(.Get, "/api/v1/sellers/{id}", 10)?
+        b.add(.Put, "/api/v1/sellers/{id}", 11)?
+        b.add(.Delete, "/api/v1/sellers/{id}", 12)?
+        b.add(.Get, "/api/v1/prices", 13)?
+        b.add(.Post, "/api/v1/prices", 14)?
+        b.add(.Get, "/api/v1/prices/latest", 15)?
+        b.add(.Get, "/api/v1/prices/{id}", 16)?
+        b.add(.Delete, "/api/v1/prices/{id}", 17)?
+        b.add(.Get, "/api/v1/builds", 18)?
+        b.add(.Post, "/api/v1/builds", 19)?
+        b.add(.Get, "/api/v1/builds/{id}", 20)?
+        b.add(.Put, "/api/v1/builds/{id}", 21)?
+        b.add(.Delete, "/api/v1/builds/{id}", 22)?
+        b.add(.Get, "/api/v1/sessions", 23)?
+        b.add(.Post, "/api/v1/sessions", 24)?
+        b.add(.Get, "/api/v1/sessions/{id}", 25)?
+        b.add(.Put, "/api/v1/sessions/{id}", 26)?
+        b.add(.Delete, "/api/v1/sessions/{id}", 27)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if req.method() == http.Method.Options {
+            return http.Response.empty(204)
+                .with_added_header("access-control-allow-origin", "*")
+                .with_added_header("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS")
+                .with_added_header("access-control-allow-headers", "Content-Type, Authorization")
+        }
+        // Wrong method on a known path keeps the router's 405.
+        // Unknown paths fall through to our router, which answers
+        // the original API's JSON 404 envelope.
+        if req.match_status == 405 {
+            if http.unmatched_response(req) is .Some(answer) {
+                return answer
+                    .with_added_header("access-control-allow-origin", "*")
+            }
+        }
+
+        let method = method_label(req.method())
+        let path = std.text.from_utf8_slice(req.path()) ?? "/"
+        let query = std.text.from_utf8_slice(req.query()) ?? ""
+        let body = std.text.from_utf8_slice(req.body_bytes()) ?? ""
+        let authorization = req.header("authorization") ?? ""
+        let at_ms = now_ms()
+
+        let result = std.sync.Shared.with_mutex(store, { mut s =>
+            handle_request(mut s, method, path, query, body, authorization, at_ms)
+        })
+
+        if result.status == 204 {
+            return http.Response.no_content()
+                .with_added_header("access-control-allow-origin", "*")
+        }
+        http.Response.text(result.status.to_u16(), result.body)
+            .with_content_type("application/json")
+            .with_added_header("access-control-allow-origin", "*")
+    }
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, App.Rigverse } {
+        let port_text = std.sys.Env.var("PORT") ?? "4000"
+        let parsed = std.num.parse_u64(port_text) ?? 4000
+        let port = if parsed == 0 || parsed > 65535 { 4000 } else { parsed }
+        std.sys.Stdio.eprintln("Rigverse API listening on port ${port}")
+        http.serve(port.to_u16())?
+    }
+}
+
+test "api server loopback health and catalog" {
+    provide { std.sys.Clock.Fixed, App.Rigverse, http.Call.Loopback } {
+        let health = http.call(.Get, "/health")
+        assert health.status == 200
+
+        let catalog = http.call(.Get, "/api/v1/catalog?category=CPU")
+        assert catalog.status == 200
+
+        let created = http.call(
+            .Post,
+            "/api/v1/builds",
+            "authorization: Bearer rehan\r\ncontent-type: application/json\r\n",
+            "{\"title\":\"Loopback Rig\",\"visibility\":\"PUBLIC\"}",
+        )
+        assert created.status == 201
+
+        let unknown = http.call(.Get, "/api/v1/nope")
+        assert unknown.status == 404
+    }
+}

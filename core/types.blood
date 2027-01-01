@@ -61,7 +61,7 @@ pub enum Overall {
     Fail,
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum Freshness {
     Live,
     Fresh,

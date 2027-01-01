@@ -15,6 +15,7 @@ pub enum PricingError {
     EmptyRecords,
 }
 
+@derive(std.Json, Eq, Show)
 pub struct Seller {
     pub id: str,
     pub name: str,
@@ -23,7 +24,9 @@ pub struct Seller {
     pub flat_shipping: u64,
 }
 
+@derive(std.Json, Eq, Show)
 pub struct PriceRecord {
+    pub id: str,
     pub product_id: str,
     pub seller_id: str,
     pub price: u64,
@@ -33,6 +36,7 @@ pub struct PriceRecord {
     pub url: str,
 }
 
+@derive(std.Json, Eq, Show)
 pub struct SellerPrice {
     pub seller_id: str,
     pub seller_name: str,
@@ -44,6 +48,7 @@ pub struct SellerPrice {
     pub in_stock: bool,
 }
 
+@derive(std.Json, Eq, Show)
 pub struct PriceSnapshot {
     pub product_id: str,
     pub best_price: u64,
@@ -320,6 +325,7 @@ test "pricing aggregate picks lowest landed in-stock price" {
     let now_ms: u64 = 100000000
     let records: Vec<PriceRecord> = [
         PriceRecord {
+            id: "price-seed",
             product_id: "ryzen-5-7600",
             seller_id: "mdcomputers",
             price: 18000,
@@ -329,6 +335,7 @@ test "pricing aggregate picks lowest landed in-stock price" {
             url: "https://example.invalid/md",
         },
         PriceRecord {
+            id: "price-seed",
             product_id: "ryzen-5-7600",
             seller_id: "vedant",
             price: 17500,
@@ -338,6 +345,7 @@ test "pricing aggregate picks lowest landed in-stock price" {
             url: "https://example.invalid/vedant",
         },
         PriceRecord {
+            id: "price-seed",
             product_id: "ryzen-5-7600",
             seller_id: "primeabgb",
             price: 18200,
