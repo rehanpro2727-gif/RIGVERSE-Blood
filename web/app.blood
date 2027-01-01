@@ -52,6 +52,11 @@ pub fn render_app() -> str {
   .rail button.active { background: var(--panel2); color: var(--text); }
   .rail .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
   .rail .dot.on { background: var(--ok); }
+  .scene-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    margin-bottom: 16px; overflow: hidden; }
+  #scene { width: 100%; height: 330px; display: block; cursor: grab; touch-action: none; }
+  #scene:active { cursor: grabbing; }
+  .scene-legend { padding: 10px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
   .search { width: 100%; padding: 11px 14px; margin-bottom: 16px; background: var(--panel);
     border: 1px solid var(--line); border-radius: 10px; color: var(--text); font-size: 14px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
@@ -142,6 +147,10 @@ pub fn render_app() -> str {
     <div class="forge">
       <div class="rail" id="rail"></div>
       <div>
+        <div class="scene-wrap">
+          <canvas id="scene"></canvas>
+          <div class="scene-legend" id="scene-legend">Loading 3D view...</div>
+        </div>
         <input class="search" id="search" type="search" placeholder="Search parts...">
         <div class="grid" id="grid"></div>
       </div>
@@ -426,6 +435,166 @@ document.getElementById("copy-btn").onclick = function() {
   navigator.clipboard.writeText(["RIGVERSE build"].concat(lines).join(String.fromCharCode(10))).then(function() { toast("Summary copied"); });
 };
 
+// Procedural 3D PC view (Canvas2D painter, no dependencies).
+// Parts appear in the case as they are selected in the Forge.
+// Drag to orbit, scroll to zoom. This is a stylized build preview,
+// not manufacturer 3D models.
+var scene = { yaw: -0.65, pitch: 0.42, zoom: 1, dragging: false, auto: true, lx: 0, ly: 0 };
+
+function shade(hex, f) {
+  var n = parseInt(hex.slice(1), 16);
+  var r = Math.min(255, Math.round(((n >> 16) & 255) * f));
+  var g = Math.min(255, Math.round(((n >> 8) & 255) * f));
+  var b = Math.min(255, Math.round((n & 255) * f));
+  return "rgb(" + r + "," + g + "," + b + ")";
+}
+function project(p, w, h) {
+  var cy = Math.cos(scene.yaw), sy = Math.sin(scene.yaw);
+  var cp = Math.cos(scene.pitch), sp = Math.sin(scene.pitch);
+  var x = p[0] * cy - p[2] * sy;
+  var z = p[0] * sy + p[2] * cy;
+  var y = p[1] * cp - z * sp;
+  z = p[1] * sp + z * cp;
+  var s = Math.min(w, h) * 0.92 * scene.zoom / (1 + z * 0.16);
+  return [w / 2 + x * s, h / 2 - y * s, z];
+}
+var FACES = [
+  { idx: [0,1,2,3], f: 0.55 }, { idx: [5,4,7,6], f: 0.95 },
+  { idx: [4,0,3,7], f: 0.72 }, { idx: [1,5,6,2], f: 0.82 },
+  { idx: [3,2,6,7], f: 1.0 },  { idx: [4,5,1,0], f: 0.42 }
+];
+function boxPolys(cx, cy, cz, sx, sy, sz, color, alpha) {
+  var x0 = cx - sx/2, x1 = cx + sx/2, y0 = cy - sy/2, y1 = cy + sy/2, z0 = cz - sz/2, z1 = cz + sz/2;
+  var v = [[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
+  return FACES.map(function(face) {
+    return { pts: face.idx.map(function(i) { return v[i]; }), color: shade(color, face.f), alpha: alpha == null ? 1 : alpha };
+  });
+}
+function drawScene(time) {
+  var canvas = document.getElementById("scene");
+  if (!canvas) return;
+  var dpr = window.devicePixelRatio || 1;
+  var w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  var ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  if (scene.auto && !scene.dragging) scene.yaw += 0.0035;
+
+  var polys = [];
+  function add(list) { list.forEach(function(p) { polys.push(p); }); }
+  var has = function(c) { return !!selected[c]; };
+  var ghost = 0.13;
+
+  // Floor grid
+  for (var i = -3; i <= 3; i++) {
+    add([{ pts: [[i*0.35,-1.02,-1.05],[i*0.35,-1.02,1.05]], color: "#1c232e", alpha: 1, line: true }]);
+    add([{ pts: [[-1.05,-1.02,i*0.35],[1.05,-1.02,i*0.35]], color: "#1c232e", alpha: 1, line: true }]);
+  }
+  // Case shell: back, top, bottom, front frame, glass side hint
+  add(boxPolys(0, 0, -0.42, 1.5, 1.95, 0.06, "#151a21", has("CASE") ? 1 : ghost));
+  add(boxPolys(0, 0.98, 0, 1.5, 0.06, 0.9, "#232a35", has("CASE") ? 1 : ghost));
+  add(boxPolys(0, -0.98, 0, 1.5, 0.06, 0.9, "#1a2029", has("CASE") ? 1 : ghost));
+  add(boxPolys(0.75, 0, 0, 0.06, 1.95, 0.9, "#1e242e", has("CASE") ? 0.9 : ghost));
+  add(boxPolys(-0.75, 0, 0, 0.04, 1.95, 0.9, "#2a3442", has("CASE") ? 0.35 : ghost));
+  // Motherboard
+  add(boxPolys(-0.18, 0.18, -0.34, 1.05, 1.35, 0.05, "#243447", has("MOTHERBOARD") ? 1 : ghost));
+  add(boxPolys(-0.55, 0.62, -0.3, 0.34, 0.3, 0.06, "#2e4258", has("MOTHERBOARD") ? 1 : ghost));
+  // CPU cooler: tower or AIO radiator by selected part name
+  var cooler = selected["COOLING"];
+  var isAio = cooler && /liquid|aio/i.test(cooler.name + cooler.specs);
+  if (isAio) {
+    add(boxPolys(0.05, 0.82, -0.05, 1.05, 0.16, 0.5, "#39424f", 1));
+    add(boxPolys(-0.38, 0.45, -0.2, 0.34, 0.34, 0.22, "#46505e", 1));
+  } else {
+    add(boxPolys(-0.38, 0.45, -0.08, 0.42, 0.62, 0.5, "#8b95a5", has("COOLING") ? 1 : ghost));
+    add(boxPolys(-0.38, 0.45, 0.2, 0.46, 0.58, 0.08, "#39424f", has("COOLING") ? 1 : ghost));
+  }
+  // RAM sticks
+  for (var r = 0; r < 4; r++) {
+    var lit = has("RAM") && r < 2;
+    add(boxPolys(0.12 + r * 0.13, 0.45, -0.22, 0.07, 0.62, 0.3, lit ? "#f5b544" : "#39424f", has("RAM") ? (lit ? 1 : 0.35) : ghost));
+  }
+  // GPU with fan circles
+  add(boxPolys(-0.05, -0.18, 0.02, 1.25, 0.3, 0.42, "#2b333f", has("GPU") ? 1 : ghost));
+  add(boxPolys(-0.05, -0.18, 0.25, 1.25, 0.3, 0.05, "#f5b544", has("GPU") ? 0.9 : ghost));
+  // PSU shroud + PSU
+  add(boxPolys(0, -0.78, 0, 1.44, 0.34, 0.84, "#171c25", has("CASE") ? 1 : ghost));
+  add(boxPolys(-0.35, -0.78, 0.1, 0.62, 0.3, 0.55, "#39424f", has("PSU") ? 1 : ghost));
+  // Storage
+  add(boxPolys(0.42, -0.45, -0.25, 0.5, 0.09, 0.24, "#4ade80", has("STORAGE") ? 1 : ghost));
+  // Front fans (spinning blades drawn after boxes)
+  var fanCenters = [[0.68, 0.55, 0.18], [0.68, 0.02, 0.18], [0.68, -0.51, 0.18]];
+
+  var projected = polys.map(function(p) {
+    var pts = p.pts.map(function(pt) { return project(pt, w, h); });
+    var depth = pts.reduce(function(a, q) { return a + q[2]; }, 0) / pts.length;
+    return { pts: pts, color: p.color, alpha: p.alpha, line: p.line, depth: depth };
+  }).sort(function(a, b) { return a.depth - b.depth; });
+
+  projected.forEach(function(p) {
+    ctx.beginPath();
+    p.pts.forEach(function(q, i) { if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]); });
+    if (p.line) {
+      ctx.strokeStyle = p.color; ctx.lineWidth = 1; ctx.stroke();
+    } else {
+      ctx.closePath();
+      ctx.globalAlpha = p.alpha;
+      ctx.fillStyle = p.color; ctx.fill();
+      ctx.globalAlpha = Math.min(1, p.alpha + 0.25);
+      ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  });
+
+  // Fans: hub + rotating blades, projected as circles on the front plane
+  fanCenters.forEach(function(c, fi) {
+    var center = project(c, w, h);
+    var edge = project([c[0], c[1] + 0.21, c[2]], w, h);
+    var radius = Math.abs(center[1] - edge[1]);
+    ctx.beginPath(); ctx.arc(center[0], center[1], radius, 0, Math.PI * 2);
+    ctx.strokeStyle = has("CASE") ? "#39424f" : "rgba(57,66,79,0.3)"; ctx.lineWidth = 2; ctx.stroke();
+    var spin = has("CASE") ? time * 0.012 + fi : 0.6;
+    for (var b = 0; b < 7; b++) {
+      var a = spin + b * Math.PI * 2 / 7;
+      ctx.beginPath();
+      ctx.moveTo(center[0], center[1]);
+      ctx.lineTo(center[0] + Math.cos(a) * radius * 0.92, center[1] + Math.sin(a) * radius * 0.92);
+      ctx.strokeStyle = has("CASE") ? "rgba(139,149,165,0.75)" : "rgba(139,149,165,0.18)";
+      ctx.lineWidth = 3; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(center[0], center[1], radius * 0.22, 0, Math.PI * 2);
+    ctx.fillStyle = has("CASE") ? "#f5b544" : "rgba(245,181,68,0.25)"; ctx.fill();
+  });
+
+  var present = CATEGORIES.filter(function(c) { return selected[c]; });
+  document.getElementById("scene-legend").textContent = present.length
+    ? present.map(function(c) { return LABELS[c]; }).join(" · ") + " installed — drag to orbit"
+    : "Empty case — pick parts and watch the build come together. Drag to orbit.";
+  requestAnimationFrame(drawScene);
+}
+function initScene() {
+  var canvas = document.getElementById("scene");
+  if (!canvas) return;
+  canvas.addEventListener("pointerdown", function(e) {
+    scene.dragging = true; scene.auto = false; scene.lx = e.clientX; scene.ly = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", function(e) {
+    if (!scene.dragging) return;
+    scene.yaw += (e.clientX - scene.lx) * 0.008;
+    scene.pitch = Math.max(-0.2, Math.min(1.2, scene.pitch + (e.clientY - scene.ly) * 0.006));
+    scene.lx = e.clientX; scene.ly = e.clientY;
+  });
+  canvas.addEventListener("pointerup", function() { scene.dragging = false; });
+  canvas.addEventListener("wheel", function(e) {
+    e.preventDefault();
+    scene.zoom = Math.max(0.6, Math.min(1.8, scene.zoom - e.deltaY * 0.001));
+  }, { passive: false });
+  requestAnimationFrame(drawScene);
+}
+initScene();
+
 fetch("/api/v1/catalog").then(function(r) { return r.json(); }).then(function(j) {
   catalog = j.data || [];
   refresh();
@@ -446,4 +615,6 @@ test "frontend renders forge studio showcase" {
     assert html.contains("Showcase")
     assert html.contains("/api/v1/catalog")
     assert html.contains("/api/v1/compat")
+    assert html.contains("id=\"scene\"")
+    assert html.contains("drawScene")
 }

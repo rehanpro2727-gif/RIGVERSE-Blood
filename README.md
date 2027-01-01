@@ -12,13 +12,15 @@ TypeScript repository is untouched; all rewrite work lands here.
 
 ## Status
 
-Four slices landed, all covered by Blood tests:
+Five slices landed, all covered by Blood tests:
 
 1. **Core logic** — compatibility, pricing, totals.
 2. **Catalog + API** — seeded catalog and a Blood HTTP API mirroring the
    original Express routes.
 3. **Persistence** — SQLite file storage; data survives restarts.
 4. **Frontend** — Forge / Studio / Showcase served by Blood at `/`.
+5. **3D view** — procedural PC preview in the Forge; parts appear in
+   the case as selected, drag to orbit, scroll to zoom.
 
 | Blood file | Ported from (original RIGVERSE) | What it does |
 | --- | --- | --- |
@@ -135,5 +137,5 @@ elsewhere. Delete the file to reseed from scratch.
    builds, sessions. ✅
 3. **Persistence** — SQLite storage replacing Prisma/Postgres. ✅
 4. **Frontend** — Forge / Studio / Showcase panels served by Blood. ✅
-5. **3D view** — interactive PC canvas (hardest part; likely a small
-   JS/Three.js island first, pure Blood/WASM later)
+5. **3D view** — procedural PC canvas (dependency-free JS island;
+   manufacturer GLTF models / pure Blood-WASM remain future work). ✅
