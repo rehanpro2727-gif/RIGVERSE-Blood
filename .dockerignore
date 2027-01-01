@@ -1,0 +1,29 @@
+# Keep the Docker build context to source + manifests only.
+.git
+.github
+.blood
+docs
+README.md
+AGENTS.md
+
+# Local runtime state: the database is created/seeded by the server and
+# must never be baked into an image.
+*.db
+*.db-wal
+*.db-shm
+
+# Build artifacts
+/rigverse-blood
+/rigverse
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+
+# Editor / OS noise
+.DS_Store
+*.swp
+*~

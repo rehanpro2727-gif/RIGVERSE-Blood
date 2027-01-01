@@ -57,6 +57,15 @@ pub fn render_app() -> str {
   #scene { width: 100%; height: 330px; display: block; cursor: grab; touch-action: none; }
   #scene:active { cursor: grabbing; }
   .scene-legend { padding: 10px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .preset { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+  .preset:hover { border-color: var(--accent); }
+  .preset span { color: var(--muted); font-size: 13px; }
+  .preset .preset-total { color: var(--accent); font-weight: 800; font-size: 16px; }
+  .chip { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2);
+    color: var(--muted); cursor: pointer; font-size: 12px; margin: 0 6px 6px 0; }
+  .chip.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 700; }
   .search { width: 100%; padding: 11px 14px; margin-bottom: 16px; background: var(--panel);
     border: 1px solid var(--line); border-radius: 10px; color: var(--text); font-size: 14px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
@@ -147,9 +156,15 @@ pub fn render_app() -> str {
     <div class="forge">
       <div class="rail" id="rail"></div>
       <div>
+        <div class="presets" id="presets"></div>
         <div class="scene-wrap">
           <canvas id="scene"></canvas>
           <div class="scene-legend" id="scene-legend">Loading 3D view...</div>
+          <div style="padding:10px 14px;border-top:1px solid var(--line)">
+            <div id="inspect"></div>
+            <div id="inspect-detail" style="color:var(--muted);font-size:13px"></div>
+            <label style="color:var(--muted);font-size:13px"><input type="checkbox" id="rotate-toggle" checked> Auto-rotate</label>
+          </div>
         </div>
         <input class="search" id="search" type="search" placeholder="Search parts...">
         <div class="grid" id="grid"></div>
@@ -172,8 +187,21 @@ pub fn render_app() -> str {
             <option value="PUBLIC" selected>Public</option>
           </select>
         </div>
-        <div class="field"><label>Your name (build owner)</label><input id="owner"></div>
+        <div class="field"><label>Your name (guest build owner)</label><input id="owner"></div>
         <button class="cta" id="save-btn">Save build</button>
+        <h2 style="margin-top:26px">Account</h2>
+        <div id="auth-status" style="color:var(--muted);font-size:13px;margin-bottom:12px"></div>
+        <div class="field"><label>Name</label><input id="auth-name" placeholder="Rehan"></div>
+        <div class="field"><label>Email</label><input id="auth-email" type="email" placeholder="you@example.com"></div>
+        <div class="field"><label>Password</label><input id="auth-password" type="password"></div>
+        <button class="cta" id="login-btn">Log in</button>
+        <button class="ghost" id="register-btn">Register</button>
+        <button class="ghost" id="logout-btn" style="display:none">Log out</button>
+        <h2 style="margin-top:26px">Price alerts</h2>
+        <div class="field"><label>Product</label><select id="alert-product"></select></div>
+        <div class="field"><label>Target price (₹)</label><input id="alert-target" type="number" min="0"></div>
+        <button class="ghost" id="alert-btn">Set alert</button>
+        <div id="alert-list" style="margin-top:12px"></div>
       </div>
       <div class="panel">
         <h2>Your saved builds</h2>
@@ -189,6 +217,10 @@ pub fn render_app() -> str {
         <h2>Current build</h2>
         <div id="showcase-current"></div>
         <button class="ghost" id="copy-btn">Copy build summary</button>
+        <button class="ghost" id="share-btn">Copy share link</button>
+        <button class="ghost" id="shop-pack-btn">Print shop pack</button>
+        <h2 style="margin-top:26px">Grouped checkout</h2>
+        <div id="buy-hub"></div>
       </div>
       <div class="panel">
         <h2>Public builds</h2>
@@ -312,7 +344,7 @@ function renderSummary() {
   };
   var go = document.getElementById("to-studio");
   if (go) go.onclick = function() { setStage("studio"); };
-  renderStudioCurrent(); renderShowcaseCurrent();
+  renderStudioCurrent(); renderShowcaseCurrent(); renderBuyHub();
 }
 function checkCompat() {
   fetch("/api/v1/compat", {
@@ -355,7 +387,7 @@ function renderShowcaseCurrent() {
     : '<div class="empty">Nothing selected yet — pick parts in the Forge first.</div>';
 }
 function loadSaved() {
-  fetch("/api/v1/builds?limit=50", { headers: { "authorization": "Bearer " + owner() } })
+  fetch("/api/v1/builds?limit=50", { headers: authHeaders() })
     .then(function(r) { return r.json(); }).then(function(j) {
       var list = j.data || [];
       document.getElementById("saved-list").innerHTML = list.length
@@ -386,7 +418,7 @@ function wireBuildActions(list) {
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-del]"), function(btn) {
     btn.onclick = function() {
-      fetch("/api/v1/builds/" + btn.getAttribute("data-del"), { method: "DELETE" })
+      fetch("/api/v1/builds/" + btn.getAttribute("data-del"), { method: "DELETE", headers: authHeaders() })
         .then(function() { toast("Build deleted"); loadSaved(); loadPublic(); });
     };
   });
@@ -398,7 +430,7 @@ function setStage(stage) {
   ["forge","studio","showcase"].forEach(function(s) {
     document.getElementById("view-" + s).hidden = s !== stage;
   });
-  if (stage === "studio") loadSaved();
+  if (stage === "studio") { loadSaved(); loadAlerts(); }
   if (stage === "showcase") loadPublic();
 }
 
@@ -414,7 +446,7 @@ document.getElementById("save-btn").onclick = function() {
   if (!components().length) { toast("Pick at least one part first"); return; }
   fetch("/api/v1/builds", {
     method: "POST",
-    headers: { "content-type": "application/json", "authorization": "Bearer " + owner() },
+    headers: authHeaders({ "content-type": "application/json" }),
     body: JSON.stringify({
       title: document.getElementById("save-title").value.trim() || "My rig",
       stage: "STUDIO",
@@ -422,7 +454,7 @@ document.getElementById("save-btn").onclick = function() {
       components: components()
     })
   }).then(function(r) { return r.json(); }).then(function(j) {
-    if (j.success) { toast("Saved " + j.data.title); loadSaved(); }
+    if (j.success) { lastSavedId = j.data.id; localStorage.setItem("rigverse_last_build", lastSavedId); toast("Saved " + j.data.title); loadSaved(); }
     else { toast(j.error || "Save failed"); }
   });
 };
@@ -567,6 +599,25 @@ function drawScene(time) {
     ctx.fillStyle = has("CASE") ? "#f5b544" : "rgba(245,181,68,0.25)"; ctx.fill();
   });
 
+  if (typeof inspectCat !== "undefined" && inspectCat) {
+    var regions = {
+      CPU: [-0.38, 0.45, -0.1, 0.55, 0.75, 0.65], GPU: [-0.05, -0.18, 0.05, 1.35, 0.42, 0.55],
+      MOTHERBOARD: [-0.18, 0.18, -0.34, 1.15, 1.45, 0.18], RAM: [0.3, 0.45, -0.22, 0.65, 0.75, 0.42],
+      STORAGE: [0.42, -0.45, -0.25, 0.62, 0.22, 0.36], CASE: [0, 0, 0, 1.62, 2.07, 1.02],
+      PSU: [-0.35, -0.78, 0.1, 0.74, 0.42, 0.67], COOLING: [-0.38, 0.45, 0.05, 0.58, 0.75, 0.72]
+    };
+    var rg = regions[inspectCat];
+    if (rg) {
+      boxPolys(rg[0], rg[1], rg[2], rg[3], rg[4], rg[5], "#f5b544", 0.16).forEach(function(poly) {
+        ctx.beginPath();
+        poly.pts.forEach(function(pt, i) {
+          var q = project(pt, w, h);
+          if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+        });
+        ctx.closePath(); ctx.globalAlpha = 0.16; ctx.fillStyle = "#f5b544"; ctx.fill(); ctx.globalAlpha = 1;
+      });
+    }
+  }
   var present = CATEGORIES.filter(function(c) { return selected[c]; });
   document.getElementById("scene-legend").textContent = present.length
     ? present.map(function(c) { return LABELS[c]; }).join(" · ") + " installed — drag to orbit"
@@ -595,9 +646,174 @@ function initScene() {
 }
 initScene();
 
+// Auth, presets, alerts, share links, buy hub, 3D inspect.
+var lastSavedId = localStorage.getItem("rigverse_last_build") || "";
+function authToken() { return localStorage.getItem("rigverse_token") || ""; }
+function authHeaders(extra) {
+  var h = extra || {};
+  h["authorization"] = "Bearer " + (authToken() || owner());
+  return h;
+}
+function setAuthUI(user) {
+  document.getElementById("auth-status").textContent = user
+    ? "Signed in as " + user.name + " (" + user.email + ")"
+    : "Guest mode — builds save under your owner name. Register to lock them to an account.";
+  document.getElementById("logout-btn").style.display = user ? "block" : "none";
+}
+function authCall(path) {
+  var body = {
+    email: document.getElementById("auth-email").value.trim(),
+    password: document.getElementById("auth-password").value,
+    name: document.getElementById("auth-name").value.trim()
+  };
+  fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    .then(function(r) { return r.json(); }).then(function(j) {
+      if (j.success) {
+        localStorage.setItem("rigverse_token", j.data.token);
+        setAuthUI(j.data.user); toast("Welcome, " + j.data.user.name); loadSaved(); loadAlerts();
+      } else { toast(j.error || "Auth failed"); }
+    });
+}
+document.getElementById("login-btn").onclick = function() { authCall("/api/v1/auth/login"); };
+document.getElementById("register-btn").onclick = function() { authCall("/api/v1/auth/register"); };
+document.getElementById("logout-btn").onclick = function() {
+  fetch("/api/v1/auth/logout", { method: "POST", headers: authHeaders() }).then(function() {
+    localStorage.removeItem("rigverse_token"); setAuthUI(null); toast("Signed out"); loadSaved();
+  });
+};
+if (authToken()) {
+  fetch("/api/v1/auth/me", { headers: authHeaders() }).then(function(r) { return r.json(); })
+    .then(function(j) { setAuthUI(j.success ? j.data : null); if (!j.success) localStorage.removeItem("rigverse_token"); });
+} else { setAuthUI(null); }
+
+function loadPresets() {
+  fetch("/api/v1/presets").then(function(r) { return r.json(); }).then(function(j) {
+    var list = j.data || [];
+    document.getElementById("presets").innerHTML = list.map(function(p, i) {
+      return '<button class="preset" data-preset="' + i + '"><b>' + esc(p.title) + "</b>"
+        + "<span>" + esc(p.blurb) + "</span><span class='preset-total'>" + inr(p.total) + "</span></button>";
+    }).join("");
+    Array.prototype.forEach.call(document.querySelectorAll("[data-preset]"), function(btn) {
+      btn.onclick = function() {
+        var preset = list[Number(btn.getAttribute("data-preset"))];
+        selected = {};
+        preset.components.forEach(function(c) {
+          var p = catalog.filter(function(x) { return x.id === c.product_id; })[0];
+          if (p) selected[c.category] = p;
+        });
+        budget = preset.budget;
+        refresh(); toast(preset.title + " loaded — " + inr(preset.total));
+      };
+    });
+  });
+}
+function loadAlerts() {
+  fetch("/api/v1/alerts", { headers: authHeaders() }).then(function(r) { return r.json(); }).then(function(j) {
+    var list = j.data || [];
+    document.getElementById("alert-list").innerHTML = list.length ? list.map(function(a) {
+      return '<div class="build-card"><h3>' + esc(a.product_name) + "</h3>"
+        + '<div class="meta">Target ' + inr(a.target_price) + " · now " + inr(a.current_price)
+        + (a.triggered ? ' · <b style="color:var(--ok)">TRIGGERED</b>' : "") + "</div>"
+        + '<div class="actions"><button data-alert-del="' + esc(a.id) + '">Delete</button></div></div>';
+    }).join("") : '<div class="empty">No price alerts yet.</div>';
+    Array.prototype.forEach.call(document.querySelectorAll("[data-alert-del]"), function(btn) {
+      btn.onclick = function() {
+        fetch("/api/v1/alerts/" + btn.getAttribute("data-alert-del"), { method: "DELETE", headers: authHeaders() })
+          .then(function() { loadAlerts(); });
+      };
+    });
+  });
+}
+document.getElementById("alert-btn").onclick = function() {
+  var productId = document.getElementById("alert-product").value;
+  var target = parseInt(document.getElementById("alert-target").value, 10) || 0;
+  fetch("/api/v1/alerts", {
+    method: "POST", headers: authHeaders({ "content-type": "application/json" }),
+    body: JSON.stringify({ product_id: productId, target_price: target })
+  }).then(function(r) { return r.json(); }).then(function(j) {
+    toast(j.success ? "Alert set" : (j.error || "Alert failed")); loadAlerts();
+  });
+};
+function fillAlertProducts() {
+  document.getElementById("alert-product").innerHTML = catalog.map(function(p) {
+    return '<option value="' + esc(p.id) + '">' + esc(p.name) + " — " + inr(p.price) + "</option>";
+  }).join("");
+}
+document.getElementById("share-btn").onclick = function() {
+  if (!lastSavedId) { toast("Save the build first, then share it"); return; }
+  fetch("/api/v1/builds/" + lastSavedId + "/share", { method: "POST", headers: authHeaders() })
+    .then(function(r) { return r.json(); }).then(function(j) {
+      if (j.success) {
+        var link = location.origin + j.data.share_path;
+        navigator.clipboard.writeText(link).then(function() { toast("Share link copied"); });
+      } else { toast(j.error || "Share failed"); }
+    });
+};
+document.getElementById("shop-pack-btn").onclick = function() {
+  if (!lastSavedId) { toast("Save the build first, then print the shop pack"); return; }
+  window.open("/api/v1/builds/" + lastSavedId + "/shop-pack", "_blank");
+};
+function renderBuyHub() {
+  var groups = {};
+  CATEGORIES.forEach(function(c) {
+    var p = selected[c];
+    if (!p) return;
+    var seller = p.best_seller_name || "Unknown seller";
+    if (!groups[seller]) groups[seller] = [];
+    groups[seller].push(p);
+  });
+  var sellers = Object.keys(groups);
+  document.getElementById("buy-hub").innerHTML = sellers.length ? sellers.map(function(seller) {
+    var subtotal = groups[seller].reduce(function(a, p) { return a + p.price; }, 0);
+    return '<div class="build-card"><h3>' + esc(seller) + " · " + inr(subtotal) + "</h3>"
+      + groups[seller].map(function(p) {
+          return '<div class="meta">' + esc(p.name) + " — " + inr(p.price)
+            + (p.buy_url ? ' · <a href="' + esc(p.buy_url) + '" target="_blank" rel="noopener" style="color:var(--accent)">Buy</a>' : "")
+            + "</div>";
+        }).join("") + "</div>";
+  }).join("") + '<p class="note">One cart, grouped by store. Buy links open the seller search for each part. '
+    + "Affiliate disclosure: links may earn RIGVERSE a commission once affiliate tags are configured; prices marked estimate are not live-checked.</p>"
+    : '<div class="empty">Pick parts in the Forge to see the grouped checkout.</div>';
+}
+// 3D inspect chips + view settings
+var inspectCat = "";
+function renderInspect() {
+  document.getElementById("inspect").innerHTML = CATEGORIES.map(function(c) {
+    return '<button class="chip' + (inspectCat === c ? " on" : "") + '" data-inspect="' + c + '">' + esc(LABELS[c]) + "</button>";
+  }).join("");
+  Array.prototype.forEach.call(document.querySelectorAll("[data-inspect]"), function(btn) {
+    btn.onclick = function() {
+      inspectCat = inspectCat === btn.getAttribute("data-inspect") ? "" : btn.getAttribute("data-inspect");
+      var p = selected[inspectCat];
+      document.getElementById("inspect-detail").textContent = inspectCat
+        ? (p ? LABELS[inspectCat] + ": " + p.name + " — " + p.specs + " — " + inr(p.price) + " @ " + (p.best_seller_name || "")
+             : LABELS[inspectCat] + ": not selected yet")
+        : "";
+      renderInspect();
+    };
+  });
+}
+document.getElementById("rotate-toggle").onchange = function(e) { scene.auto = e.target.checked; };
+renderInspect();
+loadPresets();
+
 fetch("/api/v1/catalog").then(function(r) { return r.json(); }).then(function(j) {
   catalog = j.data || [];
+  fillAlertProducts();
   refresh();
+  var sharedToken = new URLSearchParams(location.search).get("build");
+  if (sharedToken) {
+    fetch("/api/v1/shared/" + sharedToken).then(function(r) { return r.json(); }).then(function(sj) {
+      if (sj.success) {
+        selected = {};
+        (sj.data.components || []).forEach(function(c) {
+          var p = catalog.filter(function(x) { return x.id === c.product_id; })[0];
+          if (p) selected[c.category] = p;
+        });
+        refresh(); toast("Shared build loaded: " + sj.data.title);
+      }
+    });
+  }
 }).catch(function() {
   document.getElementById("grid").innerHTML = '<div class="empty">Could not load the catalog API.</div>';
 });

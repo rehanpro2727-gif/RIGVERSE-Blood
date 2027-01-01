@@ -804,9 +804,10 @@ pub fn handle_request(
     body: str,
     authorization: str,
     now_ms: u64,
+    entropy: str = "dev-entropy",
 ) -> ApiResponse {
     let segments = path_segments(path)
-    let user_id = user_id_from_auth(authorization)
+    let user_id = resolve_user_id(store, authorization)
 
     if method == "GET" && segments.is_empty() {
         return ApiResponse {
@@ -834,6 +835,29 @@ pub fn handle_request(
     }
     if resource == "compat" && method == "POST" && id.is_empty() {
         return check_compat(body)
+    }
+    if resource == "auth" && method == "POST" && id == "register" {
+        return auth_register(mut store, body, entropy, now_ms)
+    }
+    if resource == "auth" && method == "POST" && id == "login" {
+        return auth_login(mut store, body, entropy, now_ms)
+    }
+    if resource == "auth" && method == "GET" && id == "me" {
+        return auth_me(store, user_id)
+    }
+    if resource == "auth" && method == "POST" && id == "logout" {
+        return auth_logout(mut store, authorization)
+    }
+    if resource == "presets" && method == "GET" && id.is_empty() {
+        return list_presets(store, now_ms)
+    }
+    if resource == "alerts" {
+        if id.is_empty() && method == "GET" { return list_alerts(store, user_id, now_ms) }
+        if id.is_empty() && method == "POST" { return create_alert(mut store, body, user_id, now_ms) }
+        if !id.is_empty() && method == "DELETE" { return delete_alert(mut store, id, user_id) }
+    }
+    if resource == "shared" && method == "GET" && !id.is_empty() {
+        return get_shared_build(store, id)
     }
 
     if resource == "products" {
@@ -875,13 +899,29 @@ pub fn handle_request(
     if resource == "builds" {
         if id.is_empty() && method == "GET" { return list_builds(store, query, user_id) }
         if id.is_empty() && method == "POST" { return create_build(mut store, body, user_id, now_ms) }
+        if !id.is_empty() && segment(segments, 4) == "share" && method == "POST" {
+            return share_build(mut store, id, user_id, entropy)
+        }
+        if !id.is_empty() && segment(segments, 4) == "shop-pack" && method == "GET" {
+            return shop_pack(store, id, now_ms)
+        }
         if !id.is_empty() && method == "GET" {
             let found = find_build(store, id)
             if found is .Some(build) { return ok_json(std.json.encode(build)) }
             return not_found("Build")
         }
-        if !id.is_empty() && method == "PUT" { return update_build(mut store, id, body, now_ms) }
-        if !id.is_empty() && method == "DELETE" { return delete_build(mut store, id) }
+        if !id.is_empty() && method == "PUT" {
+            if find_build(store, id) is .Some(existing) && !existing.user_id.is_empty() && existing.user_id != user_id {
+                return error_json(403, "Only the owner can edit this build")
+            }
+            return update_build(mut store, id, body, now_ms)
+        }
+        if !id.is_empty() && method == "DELETE" {
+            if find_build(store, id) is .Some(existing) && !existing.user_id.is_empty() && existing.user_id != user_id {
+                return error_json(403, "Only the owner can delete this build")
+            }
+            return delete_build(mut store, id)
+        }
     }
 
     if resource == "sessions" {
@@ -908,7 +948,7 @@ test "api health and product listing" {
     let cpus = handle_request(mut store, "GET", "/api/v1/products", "category=CPU", "", "", 100000000)
     assert cpus.status == 200
     assert cpus.body.contains("amd-ryzen-5-7600")
-    assert cpus.body.contains("\"total\":3")
+    assert cpus.body.contains("\"total\":9")
 
     let search = handle_request(mut store, "GET", "/api/v1/products", "search=ryzen%207", "", "", 100000000)
     assert search.body.contains("7800X3D")

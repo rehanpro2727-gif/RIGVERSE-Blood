@@ -68,6 +68,26 @@ pub struct BuildRecord {
     pub scene_state_json: str,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
+    pub share_token: str = "",
+}
+
+@derive(std.Json, Eq, Show, sql.Row)
+pub struct UserRecord {
+    pub id: str,
+    pub email: str,
+    pub name: str,
+    pub password_hash: str,
+    pub salt: str,
+    pub created_at_ms: u64,
+}
+
+@derive(std.Json, Eq, Show, sql.Row)
+pub struct PriceAlert {
+    pub id: str,
+    pub user_id: str,
+    pub product_id: str,
+    pub target_price: u64,
+    pub created_at_ms: u64,
 }
 
 @derive(std.Json, Eq, Show, sql.Row)
@@ -100,6 +120,7 @@ pub struct CatalogEntry {
     pub best_seller_id: str,
     pub best_seller_name: str,
     pub freshness: str,
+    pub buy_url: str,
 }
 
 pub struct Store {
@@ -108,11 +129,15 @@ pub struct Store {
     pub prices: Vec<rigverse.core.PriceRecord>,
     pub builds: Vec<BuildRecord>,
     pub sessions: Vec<SessionRecord>,
+    pub users: Vec<UserRecord>,
+    pub alerts: Vec<PriceAlert>,
     pub next_product: u64,
     pub next_seller: u64,
     pub next_price: u64,
     pub next_build: u64,
     pub next_session: u64,
+    pub next_user: u64,
+    pub next_alert: u64,
 }
 
 fn seed_product(
@@ -227,6 +252,42 @@ pub fn seed_products() -> Vec<Product> {
         seed_product("deepcool-ak400", "DeepCool AK400 Air Cooler", "DeepCool", "COOLING", "air", "Single-tower air cooler", "Air · 220W TDP · 155mm · AM5/LGA1700", 2800, 3800),
         seed_product("arctic-liquid-freezer-iii-240", "ARCTIC Liquid Freezer III 240", "ARCTIC", "COOLING", "aio", "240mm liquid cooler", "AIO 240mm · AM5/LGA1700", 8500, 10500),
         seed_product("thermalright-peerless-assassin-120", "Thermalright Peerless Assassin 120 SE", "Thermalright", "COOLING", "air", "Dual-tower air cooler", "Air · 265W TDP · 155mm · AM5/LGA1700", 4500, 6000),
+        seed_product("amd-ryzen-5-5600", "AMD Ryzen 5 5600", "AMD", "CPU", "desktop", "Budget AM4 gaming CPU", "AM4 · 6 cores · 12 threads · 65W", 10500, 13500),
+        seed_product("amd-ryzen-7-5700x", "AMD Ryzen 7 5700X", "AMD", "CPU", "desktop", "8-core AM4 CPU", "AM4 · 8 cores · 16 threads · 65W", 16500, 20000),
+        seed_product("amd-ryzen-7-7700", "AMD Ryzen 7 7700", "AMD", "CPU", "desktop", "8-core AM5 CPU", "AM5 · 8 cores · 16 threads · 65W", 27500, 32000),
+        seed_product("amd-ryzen-5-9600x", "AMD Ryzen 5 9600X", "AMD", "CPU", "desktop", "Zen 5 gaming CPU", "AM5 · 6 cores · 12 threads · 65W", 24500, 29000),
+        seed_product("intel-core-i5-13400f", "Intel Core i5-13400F", "Intel", "CPU", "desktop", "10-core value CPU", "LGA1700 · 10 cores · 16 threads · 65W", 16500, 20000),
+        seed_product("intel-core-i7-14700k", "Intel Core i7-14700K", "Intel", "CPU", "desktop", "20-core flagship CPU", "LGA1700 · 20 cores · 28 threads · 125W", 36500, 43000),
+        seed_product("nvidia-rtx-3050-6gb", "NVIDIA GeForce RTX 3050 6GB", "NVIDIA", "GPU", "desktop", "Entry 1080p GPU", "6GB GDDR6 · 200mm · 70W", 16500, 20000),
+        seed_product("amd-rx-7600-8gb", "AMD Radeon RX 7600 8GB", "AMD", "GPU", "desktop", "1080p gaming GPU", "8GB GDDR6 · 240mm · 165W", 24500, 29000),
+        seed_product("nvidia-rtx-4060-ti-8gb", "NVIDIA GeForce RTX 4060 Ti 8GB", "NVIDIA", "GPU", "desktop", "1440p gaming GPU", "8GB GDDR6 · 240mm · 160W", 38500, 45000),
+        seed_product("nvidia-rtx-4070-12gb", "NVIDIA GeForce RTX 4070 12GB", "NVIDIA", "GPU", "desktop", "1440p high-refresh GPU", "12GB GDDR6X · 244mm · 200W", 54000, 62000),
+        seed_product("amd-rx-7800-xt-16gb", "AMD Radeon RX 7800 XT 16GB", "AMD", "GPU", "desktop", "1440p 16GB GPU", "16GB GDDR6 · 287mm · 263W", 48500, 56000),
+        seed_product("amd-rx-7900-gre-16gb", "AMD Radeon RX 7900 GRE 16GB", "AMD", "GPU", "desktop", "High-end 1440p GPU", "16GB GDDR6 · 276mm · 260W", 54500, 63000),
+        seed_product("msi-b550m-pro-vdh", "MSI B550M Pro-VDH WiFi", "MSI", "MOTHERBOARD", "micro-atx", "AM4 DDR4 motherboard", "AM4 · MICRO_ATX · DDR4 · 128GB max", 10500, 13000),
+        seed_product("msi-b650-tomahawk", "MSI MAG B650 Tomahawk WiFi", "MSI", "MOTHERBOARD", "atx", "AM5 ATX motherboard", "AM5 · ATX · DDR5 · 128GB max", 21500, 26000),
+        seed_product("gigabyte-h610m-h", "Gigabyte H610M H DDR4", "Gigabyte", "MOTHERBOARD", "micro-atx", "Budget LGA1700 board", "LGA1700 · MICRO_ATX · DDR4 · 64GB max", 7500, 9500),
+        seed_product("asus-tuf-z790-plus", "ASUS TUF Gaming Z790-Plus WiFi", "ASUS", "MOTHERBOARD", "atx", "LGA1700 DDR5 flagship", "LGA1700 · ATX · DDR5 · 192GB max", 27500, 33000),
+        seed_product("asrock-b650m-hdv", "ASRock B650M-HDV/M.2", "ASRock", "MOTHERBOARD", "micro-atx", "Value AM5 board", "AM5 · MICRO_ATX · DDR5 · 96GB max", 12500, 15500),
+        seed_product("adata-xpg-16gb-ddr4-3200", "ADATA XPG Spectrix 16GB DDR4 3200", "ADATA", "RAM", "ddr4", "RGB DDR4 stick", "DDR4 · 16GB x1 · 3200 MT/s", 3800, 5000),
+        seed_product("kingston-fury-32gb-ddr4-3600", "Kingston Fury Beast 32GB DDR4 3600", "Kingston", "RAM", "ddr4", "Dual-channel DDR4 kit", "DDR4 · 16GB x2 · 3600 MT/s", 8500, 11000),
+        seed_product("teamgroup-tforce-32gb-ddr5-6000", "TeamGroup T-Force Delta 32GB DDR5 6000", "TeamGroup", "RAM", "ddr5", "RGB DDR5 kit", "DDR5 · 16GB x2 · 6000 MT/s", 16500, 21000),
+        seed_product("corsair-vengeance-64gb-ddr5-6000", "Corsair Vengeance 64GB DDR5 6000", "Corsair", "RAM", "ddr5", "Creator DDR5 kit", "DDR5 · 32GB x2 · 6000 MT/s", 34500, 42000),
+        seed_product("kingston-nv2-1tb", "Kingston NV2 1TB NVMe", "Kingston", "STORAGE", "nvme", "Value Gen4 SSD", "M.2 2280 · 1TB · Gen4", 5800, 8000),
+        seed_product("wd-blue-sn580-1tb", "WD Blue SN580 1TB NVMe", "WD", "STORAGE", "nvme", "Mainstream Gen4 SSD", "M.2 2280 · 1TB · Gen4", 6500, 8500),
+        seed_product("samsung-970-evo-plus-1tb", "Samsung 970 EVO Plus 1TB NVMe", "Samsung", "STORAGE", "nvme", "Gen3 NVMe SSD", "M.2 2280 · 1TB · Gen3", 8200, 11000),
+        seed_product("crucial-t500-2tb", "Crucial T500 2TB NVMe", "Crucial", "STORAGE", "nvme", "Fast Gen4 SSD", "M.2 2280 · 2TB · Gen4", 14500, 19000),
+        seed_product("ant-esports-ice-311mt", "Ant Esports ICE-311MT", "Ant Esports", "CASE", "micro-atx", "Budget RGB case", "MICRO_ATX/MINI_ITX · GPU 340mm · cooler 160mm", 3200, 4500),
+        seed_product("deepcool-cc560", "DeepCool CC560", "DeepCool", "CASE", "mid-tower", "Airflow ATX case", "ATX/MICRO_ATX/MINI_ITX · GPU 370mm · cooler 163mm", 4800, 6500),
+        seed_product("corsair-4000d-airflow", "Corsair 4000D Airflow", "Corsair", "CASE", "mid-tower", "Premium airflow case", "ATX/MICRO_ATX/MINI_ITX · GPU 360mm · cooler 170mm", 8500, 11000),
+        seed_product("nzxt-h7-flow", "NZXT H7 Flow", "NZXT", "CASE", "mid-tower", "Large airflow case", "ATX/MICRO_ATX/MINI_ITX/E_ATX · GPU 400mm · cooler 185mm", 12500, 15500),
+        seed_product("gigabyte-p450b", "Gigabyte P450B 450W Bronze", "Gigabyte", "PSU", "atx", "Budget 450W PSU", "450W · 80+ Bronze", 3200, 4500),
+        seed_product("deepcool-pm750d", "DeepCool PM750D 750W Gold", "DeepCool", "PSU", "atx", "750W Gold PSU", "750W · 80+ Gold", 7200, 9500),
+        seed_product("corsair-rm850e", "Corsair RM850e 850W Gold", "Corsair", "PSU", "atx", "850W modular Gold PSU", "850W · 80+ Gold · fully modular", 11500, 14500),
+        seed_product("msi-mag-a850gl", "MSI MAG A850GL 850W Gold", "MSI", "PSU", "atx", "850W modular Gold PSU", "850W · 80+ Gold · fully modular", 10800, 14000),
+        seed_product("deepcool-ag400", "DeepCool AG400 Air Cooler", "DeepCool", "COOLING", "air", "Budget tower cooler", "Air · 220W TDP · 150mm · AM5/LGA1700", 2200, 3200),
+        seed_product("cooler-master-hyper-212", "Cooler Master Hyper 212", "Cooler Master", "COOLING", "air", "Classic tower cooler", "Air · 150W TDP · 159mm · AM5/LGA1700", 2800, 4000),
+        seed_product("deepcool-ls520-240", "DeepCool LS520 240mm AIO", "DeepCool", "COOLING", "aio", "240mm liquid cooler", "AIO 240mm · AM5/LGA1700", 7800, 10500),
     ]
 }
 
@@ -298,11 +359,15 @@ pub fn seed_store(now_ms: u64) -> Store {
         prices: prices,
         builds: [],
         sessions: [],
+        users: [],
+        alerts: [],
         next_product: 1,
         next_seller: 1,
         next_price: next_price,
         next_build: 1,
         next_session: 1,
+        next_user: 1,
+        next_alert: 1,
     }
 }
 
@@ -373,6 +438,34 @@ pub fn snapshot_for_product(
     .Some(snapshot)
 }
 
+pub fn buy_url_for(seller_id: str, product_name: str) -> str {
+    let query = url_encode(product_name)
+    match seller_id {
+        "mdcomputers" => "https://mdcomputers.in/index.php?route=product/search&search=${query}",
+        "vedant" => "https://www.vedantcomputers.com/index.php?route=product/search&search=${query}",
+        "primeabgb" => "https://www.primeabgb.com/?s=${query}&post_type=product",
+        "amazon-in" => "https://www.amazon.in/s?k=${query}",
+        "flipkart" => "https://www.flipkart.com/search?q=${query}",
+        _ => "",
+    }
+}
+
+pub fn url_encode(text: str) -> str {
+    let out: str = ""
+    for byte in std.bytes.of_str(text) {
+        let is_alnum = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57)
+        if is_alnum || byte == 45 || byte == 95 || byte == 46 {
+            out.push(std.bytes.to_str([byte]) ?? "")
+        } else if byte == 32 {
+            out.push("+")
+        } else {
+            out.push("%")
+            out.push(std.enc.hex_str([byte]))
+        }
+    }
+    out
+}
+
 pub fn catalog_entry(store: Store, product: Product, now_ms: u64) -> CatalogEntry {
     let snapshot = snapshot_for_product(store, product.id, now_ms)
     if snapshot is .Some(found) {
@@ -391,6 +484,7 @@ pub fn catalog_entry(store: Store, product: Product, now_ms: u64) -> CatalogEntr
             best_seller_id: found.best_seller_id.clone(),
             best_seller_name: found.best_seller_name.clone(),
             freshness: rigverse.core.freshness_label(found.freshness),
+            buy_url: buy_url_for(found.best_seller_id, product.name),
         }
     }
     CatalogEntry {
@@ -408,6 +502,7 @@ pub fn catalog_entry(store: Store, product: Product, now_ms: u64) -> CatalogEntr
         best_seller_id: "",
         best_seller_name: "",
         freshness: "UNKNOWN",
+        buy_url: "",
     }
 }
 
@@ -422,8 +517,8 @@ pub fn catalog_entries(store: Store, now_ms: u64) -> Vec<CatalogEntry> {
 test "catalog seed has sellers products and prices" {
     let store = seed_store(100000000)
     assert store.sellers.len() == 5
-    assert store.products.len() == 24
-    assert store.prices.len() == 72
+    assert store.products.len() == 60
+    assert store.prices.len() == 180
     assert find_product(store, "amd-ryzen-5-7600").is_some()
     assert find_seller(store, "mdcomputers").is_some()
 }
@@ -438,7 +533,7 @@ test "catalog snapshot picks best landed price" {
         assert found.freshness == rigverse.core.Freshness.Unknown
     }
     let entries = catalog_entries(store, 1798769000000)
-    assert entries.len() == 24
+    assert entries.len() == 60
     assert entries[0].best_seller_name == "MDComputers"
     assert entries[0].freshness == "UNKNOWN"
 }

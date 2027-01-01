@@ -12,7 +12,7 @@ TypeScript repository is untouched; all rewrite work lands here.
 
 ## Status
 
-Five slices landed, all covered by Blood tests:
+Six slices landed, all covered by Blood tests:
 
 1. **Core logic** — compatibility, pricing, totals.
 2. **Catalog + API** — seeded catalog and a Blood HTTP API mirroring the
@@ -21,6 +21,10 @@ Five slices landed, all covered by Blood tests:
 4. **Frontend** — Forge / Studio / Showcase served by Blood at `/`.
 5. **3D view** — procedural PC preview in the Forge; parts appear in
    the case as selected, drag to orbit, scroll to zoom.
+6. **Parity pack** — 60-product catalog, Argon2id auth, budget
+   presets, price alerts, share links, shop pack, grouped checkout
+   with buy links, 3D click-to-inspect, live-price scraper tool,
+   Docker/CI/deploy docs.
 
 | Blood file | Ported from (original RIGVERSE) | What it does |
 | --- | --- | --- |
@@ -36,7 +40,7 @@ Five slices landed, all covered by Blood tests:
 | `web/app.blood` | `apps/web/src/components/pc-forge/*` | Forge / Studio / Showcase page (HTML/CSS/JS rendered by Blood) |
 | `main.blood` | — | Demo entry point running the core end to end |
 
-Seed prices are curated estimates for development, not live prices.
+Catalog seed prices (60 products, 180 price records) are curated estimates for development, not live prices.
 Do not present them to users as live-checked.
 
 ### API routes
@@ -85,8 +89,10 @@ DELETE /api/v1/sessions/{id}
   25 per error and 10 per warning.
 - API field names are `snake_case`. IDs are readable slugs
   (`amd-ryzen-5-7600`, `build-1`) instead of UUIDs.
-- Auth keeps the original stub behaviour (Bearer token value is the
-  user id). It is **not** production auth.
+- Auth is Argon2id password hashing + opaque session tokens, with
+  legacy guest Bearer labels still working for anonymous builds.
+  Blood crypto is unaudited pre-alpha: prototype-grade, not
+  production auth.
 - Persistence is SQLite (Blood `sql` + `sql.sqlite`) instead of
   Prisma/Postgres. The API works on an in-memory store loaded from
   the database at startup; every successful mutation rewrites the
@@ -139,3 +145,9 @@ elsewhere. Delete the file to reseed from scratch.
 4. **Frontend** — Forge / Studio / Showcase panels served by Blood. ✅
 5. **3D view** — procedural PC canvas (dependency-free JS island;
    manufacturer GLTF models / pure Blood-WASM remain future work). ✅
+6. **Parity pack** — auth, presets, alerts, share links, shop pack,
+   buy flow, scraper, deployment. ✅
+
+Live prices: `python3 tools/scrape_prices.py --dry-run` (polite,
+robots-aware Vedant/PrimeABGB scraper; `--apply` posts fresh prices
+that flip freshness to LIVE). Deployment: see `docs/DEPLOY.md`.

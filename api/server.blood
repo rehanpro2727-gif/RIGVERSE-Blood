@@ -33,7 +33,7 @@ fn loaded_store() -> std.sync.Shared<std.sync.Mutex<Store>>
     std.sync.Shared.new_mutex<Store>(load_store(now_ms())?)
 }
 
-layer App.Rigverse: http.App needs { std.sys.Clock, sql.Db } fails { sql.Error } {
+layer App.Rigverse: http.App needs { std.sys.Clock, std.sys.Random, sql.Db } fails { sql.Error } {
     let store: std.sync.Shared<std.sync.Mutex<Store>> = loaded_store()?
 
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -66,6 +66,17 @@ layer App.Rigverse: http.App needs { std.sys.Clock, sql.Db } fails { sql.Error }
         b.add(.Put, "/api/v1/sessions/{id}", 26)?
         b.add(.Delete, "/api/v1/sessions/{id}", 27)?
         b.add(.Post, "/api/v1/compat", 28)?
+        b.add(.Post, "/api/v1/auth/register", 29)?
+        b.add(.Post, "/api/v1/auth/login", 30)?
+        b.add(.Get, "/api/v1/auth/me", 31)?
+        b.add(.Post, "/api/v1/auth/logout", 32)?
+        b.add(.Get, "/api/v1/presets", 33)?
+        b.add(.Get, "/api/v1/alerts", 34)?
+        b.add(.Post, "/api/v1/alerts", 35)?
+        b.add(.Delete, "/api/v1/alerts/{id}", 36)?
+        b.add(.Get, "/api/v1/shared/{id}", 37)?
+        b.add(.Post, "/api/v1/builds/{id}/share", 38)?
+        b.add(.Get, "/api/v1/builds/{id}/shop-pack", 39)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -92,8 +103,9 @@ layer App.Rigverse: http.App needs { std.sys.Clock, sql.Db } fails { sql.Error }
         let authorization = req.header("authorization") ?? ""
         let at_ms = now_ms()
 
+        let entropy = std.enc.hex_str(std.sys.Random.bytes(16) ?? [])
         let result = std.sync.Shared.with_mutex(store, { mut s =>
-            let response = handle_request(mut s, method, path, query, body, authorization, at_ms)
+            let response = handle_request(mut s, method, path, query, body, authorization, at_ms, entropy)
             // Write-through: persist after every successful mutation.
             let is_mutation = method == "POST" || method == "PUT" || method == "DELETE"
             if is_mutation && response.status < 300 {

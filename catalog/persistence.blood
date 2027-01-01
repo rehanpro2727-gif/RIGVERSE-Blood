@@ -31,6 +31,7 @@ pub struct BuildRow {
     pub scene_state_json: str,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
+    pub share_token: str,
 }
 
 @derive(sql.Row, Eq, Show)
@@ -46,6 +47,10 @@ pub fn ensure_schema() needs { sql.Db } fails { sql.Error } {
     sql.exec_script("CREATE TABLE IF NOT EXISTS builds(id TEXT PRIMARY KEY, title TEXT NOT NULL, stage TEXT NOT NULL, visibility TEXT NOT NULL, user_id TEXT NOT NULL, components_json TEXT NOT NULL, accessories_json TEXT NOT NULL, totals_json TEXT NOT NULL, scene_state_json TEXT NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL)")?
     sql.exec_script("CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, guest_id TEXT NOT NULL, refresh_token TEXT NOT NULL, user_agent TEXT NOT NULL, ip TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL)")?
     sql.exec_script("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value INTEGER NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, password_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at_ms INTEGER NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id TEXT NOT NULL, target_price INTEGER NOT NULL, created_at_ms INTEGER NOT NULL)")?
+    // Migration for databases created before share links existed.
+    let _ = try { sql.exec_script("ALTER TABLE builds ADD COLUMN share_token TEXT NOT NULL DEFAULT ''")?; true } catch { _ => false }
 }
 
 fn insert_all(store: Store) needs { sql.Db } fails { sql.Error } {
@@ -54,6 +59,8 @@ fn insert_all(store: Store) needs { sql.Db } fails { sql.Error } {
     let _ = sql"DELETE FROM prices".exec()?
     let _ = sql"DELETE FROM builds".exec()?
     let _ = sql"DELETE FROM sessions".exec()?
+    let _ = sql"DELETE FROM users".exec()?
+    let _ = sql"DELETE FROM alerts".exec()?
     let _ = sql"DELETE FROM meta".exec()?
 
     for product in store.products {
@@ -67,10 +74,17 @@ fn insert_all(store: Store) needs { sql.Db } fails { sql.Error } {
     }
     for build in store.builds {
         let components_json = std.json.encode(build.components)
-        let _ = sql"INSERT INTO builds(id, title, stage, visibility, user_id, components_json, accessories_json, totals_json, scene_state_json, created_at_ms, updated_at_ms) VALUES(${build.id}, ${build.title}, ${build.stage}, ${build.visibility}, ${build.user_id}, ${components_json}, ${build.accessories_json}, ${build.totals_json}, ${build.scene_state_json}, ${build.created_at_ms}, ${build.updated_at_ms})".exec()?
+        let _ = sql"INSERT INTO builds(id, title, stage, visibility, user_id, components_json, accessories_json, totals_json, scene_state_json, created_at_ms, updated_at_ms, share_token) VALUES(${build.id}, ${build.title}, ${build.stage}, ${build.visibility}, ${build.user_id}, ${components_json}, ${build.accessories_json}, ${build.totals_json}, ${build.scene_state_json}, ${build.created_at_ms}, ${build.updated_at_ms}, ${build.share_token})".exec()?
     }
     for session in store.sessions {
         let _ = sql"INSERT INTO sessions(id, user_id, guest_id, refresh_token, user_agent, ip, expires_at_ms, created_at_ms, updated_at_ms) VALUES(${session.id}, ${session.user_id}, ${session.guest_id}, ${session.refresh_token}, ${session.user_agent}, ${session.ip}, ${session.expires_at_ms}, ${session.created_at_ms}, ${session.updated_at_ms})".exec()?
+    }
+
+    for user in store.users {
+        let _ = sql"INSERT INTO users(id, email, name, password_hash, salt, created_at_ms) VALUES(${user.id}, ${user.email}, ${user.name}, ${user.password_hash}, ${user.salt}, ${user.created_at_ms})".exec()?
+    }
+    for alert in store.alerts {
+        let _ = sql"INSERT INTO alerts(id, user_id, product_id, target_price, created_at_ms) VALUES(${alert.id}, ${alert.user_id}, ${alert.product_id}, ${alert.target_price}, ${alert.created_at_ms})".exec()?
     }
 
     let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_product"}, ${store.next_product})".exec()?
@@ -78,6 +92,8 @@ fn insert_all(store: Store) needs { sql.Db } fails { sql.Error } {
     let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_price"}, ${store.next_price})".exec()?
     let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_build"}, ${store.next_build})".exec()?
     let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_session"}, ${store.next_session})".exec()?
+    let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_user"}, ${store.next_user})".exec()?
+    let _ = sql"INSERT INTO meta(key, value) VALUES(${"next_alert"}, ${store.next_alert})".exec()?
 }
 
 // Rewrite every table from the in-memory store, atomically.
@@ -114,8 +130,10 @@ pub fn load_store(now_ms: u64) -> Store needs { sql.Db } fails { sql.Error } {
     let products = sql"SELECT id, slug, name, brand, category, subcategory, description, image_url, specs, price, mrp FROM products ORDER BY rowid".query_as<Product>()?
     let sellers = sql"SELECT id, name, domain, seller_type, website, sales_region, free_above, flat_shipping, reliability FROM sellers ORDER BY rowid".query_as<SellerRecord>()?
     let prices = sql"SELECT id, product_id, seller_id, price, original_price, in_stock, scraped_at_ms, url FROM prices ORDER BY rowid".query_as<rigverse.core.PriceRecord>()?
-    let build_rows = sql"SELECT id, title, stage, visibility, user_id, components_json, accessories_json, totals_json, scene_state_json, created_at_ms, updated_at_ms FROM builds ORDER BY rowid".query_as<BuildRow>()?
+    let build_rows = sql"SELECT id, title, stage, visibility, user_id, components_json, accessories_json, totals_json, scene_state_json, created_at_ms, updated_at_ms, share_token FROM builds ORDER BY rowid".query_as<BuildRow>()?
     let sessions = sql"SELECT id, user_id, guest_id, refresh_token, user_agent, ip, expires_at_ms, created_at_ms, updated_at_ms FROM sessions ORDER BY rowid".query_as<SessionRecord>()?
+    let users = sql"SELECT id, email, name, password_hash, salt, created_at_ms FROM users ORDER BY rowid".query_as<UserRecord>()?
+    let alerts = sql"SELECT id, user_id, product_id, target_price, created_at_ms FROM alerts ORDER BY rowid".query_as<PriceAlert>()?
     let meta = sql"SELECT key, value FROM meta".query_as<MetaRow>()?
 
     let builds: Vec<BuildRecord> = []
@@ -132,6 +150,7 @@ pub fn load_store(now_ms: u64) -> Store needs { sql.Db } fails { sql.Error } {
             scene_state_json: row.scene_state_json.clone(),
             created_at_ms: row.created_at_ms,
             updated_at_ms: row.updated_at_ms,
+            share_token: row.share_token.clone(),
         })
     }
 
@@ -141,20 +160,24 @@ pub fn load_store(now_ms: u64) -> Store needs { sql.Db } fails { sql.Error } {
         prices: prices,
         builds: builds,
         sessions: sessions,
+        users: users,
+        alerts: alerts,
         next_product: meta_value(meta, "next_product", 1),
         next_seller: meta_value(meta, "next_seller", 1),
         next_price: meta_value(meta, "next_price", 1),
         next_build: meta_value(meta, "next_build", 1),
         next_session: meta_value(meta, "next_session", 1),
+        next_user: meta_value(meta, "next_user", 1),
+        next_alert: meta_value(meta, "next_alert", 1),
     }
 }
 
 test "persistence seeds then reloads mutations" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         let store = load_store(100000000)?
-        assert store.products.len() == 24
+        assert store.products.len() == 60
         assert store.sellers.len() == 5
-        assert store.prices.len() == 72
+        assert store.prices.len() == 180
 
         let created = handle_request(
             mut store,
@@ -170,7 +193,7 @@ test "persistence seeds then reloads mutations" {
 
         // Second load reads the database instead of reseeding.
         let reloaded = load_store(100000001)?
-        assert reloaded.products.len() == 24
+        assert reloaded.products.len() == 60
         assert reloaded.builds.len() == 1
         assert reloaded.builds[0].title == "Persisted Rig"
         assert reloaded.builds[0].components.len() == 1
